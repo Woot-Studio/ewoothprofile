@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>404 — Halaman tidak ditemukan | Ewooth Studio</title>
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <link rel="preload" href="/fonts/plus-jakarta-sans-wght.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face {
+        font-family: "Plus Jakarta Sans";
+        src: url("/fonts/plus-jakarta-sans-wght.woff2") format("woff2");
+        font-weight: 200 800;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #f1f5f7;
+        color: #17324a;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+        line-height: 1.5;
+      }
+
+      main {
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 480px;
+        background: #ffffff;
+        border: 1px solid #d5dee4;
+        border-radius: 24px;
+        padding: 40px 32px;
+        text-align: center;
+        box-shadow: 0 16px 40px rgba(23, 50, 74, 0.08);
+      }
+
+      .logo {
+        width: 48px;
+        height: 56px;
+        margin: 0 auto 20px;
+        display: block;
+      }
+
+      .code {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #0576c4;
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        font-size: clamp(24px, 5vw, 32px);
+        font-weight: 750;
+        line-height: 1.18;
+        color: #17324a;
+      }
+
+      p {
+        margin: 0 0 28px;
+        font-size: 16px;
+        color: #4a5f72;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 22px;
+        border-radius: 999px;
+        background: #0576c4;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 650;
+        text-decoration: none;
+        transition: background-color 150ms ease;
+      }
+
+      .btn:hover {
+        background: #0468ad;
+      }
+
+      .btn:focus-visible {
+        outline: 2px solid #0576c4;
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="card">
+        <img class="logo" src="/favicon.png" alt="Ewooth Studio" width="48" height="56" />
+        <p class="code">ERROR 404</p>
+        <h1>Halaman tidak ditemukan.</h1>
+        <p>Alamat yang kamu tuju tidak tersedia atau sudah dipindahkan. Kembali ke halaman utama Ewooth Studio.</p>
+        <a class="btn" href="/">Kembali ke Beranda</a>
+      </div>
+    </main>
+  </body>
+</html>
