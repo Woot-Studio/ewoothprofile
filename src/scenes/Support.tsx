@@ -31,6 +31,7 @@ export function Support() {
           end: "+=140%",
           pin: true,
           scrub: true,
+          refreshPriority: 4,
         },
       });
       tl.to(client, { autoAlpha: 1, y: 0, duration: 0.18 }, 0);

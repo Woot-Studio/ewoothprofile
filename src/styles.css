@@ -24,7 +24,7 @@
   --white: #fff;
   --amber: #f2a93b;
   --line: #d5dee4;
-  --ghost-border: #9cb0c0;
+  --ghost-border: #778ea1;
   --navy-70: #4a5f72;
   --blue-tint: #e3eff8;
   --grey: #6c7e8f;
@@ -971,13 +971,12 @@ main[tabindex="-1"]:focus {
   z-index: 2;
   width: 150px; height: 100px;
   border-radius: 12px;
-  background-size: cover;
   box-shadow: var(--shadow);
   border: 3px solid white;
   bottom: 18px;
 }
-.crop.c1 { left: 8%; background-position: center 20%; }
-.crop.c2 { right: 6%; background-position: center 72%; }
+.crop.c1 { left: 8%; }
+.crop.c2 { right: 6%; }
 .laptop-base {
   height: 14px;
   margin: 0 -6%;

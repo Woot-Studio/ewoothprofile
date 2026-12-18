@@ -76,6 +76,7 @@ export function Work() {
           end: "+=480%",
           pin: true,
           scrub: 1,
+          refreshPriority: 1,
         },
       });
 

@@ -76,6 +76,7 @@ export function Devices() {
           end: "+=240%",
           pin: true,
           scrub: 1,
+          refreshPriority: 6,
           onLeave: () => {
             apply(3);
           },
@@ -175,6 +176,7 @@ export function Devices() {
         trigger: section,
         start: "top 75%",
         end: "bottom 25%",
+        refreshPriority: 6,
         onToggle: (self) => {
           inView = self.isActive;
           if (inView && !document.hidden) startShowcase();

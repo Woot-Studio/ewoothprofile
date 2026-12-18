@@ -75,6 +75,7 @@ export function Services() {
           end: "+=270%",
           pin: true,
           scrub: 1,
+          refreshPriority: 3,
           snap: { snapTo: 1 / 2, duration: 0.35, ease: "power2.inOut" },
           onUpdate: (self) => {
             if (self.progress < 0.6) userControlledSplit.current = false;

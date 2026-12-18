@@ -376,6 +376,7 @@ export function Hero() {
             end: "+=150%",
             pin: true,
             scrub: true,
+            refreshPriority: 7,
             onUpdate: (self) => {
               browser.style.setProperty("--skin", self.progress.toFixed(3));
               syncInteractive(self.progress);
@@ -419,34 +420,38 @@ export function Hero() {
         });
 
         // Lazy-load Draggable only for desktop motion-enabled sessions.
-        void import("gsap/Draggable").then(({ Draggable }) => {
-          if (cancelled) return;
-          gsap.registerPlugin(Draggable);
-          drags = tiles
-            .map((tile) => {
-              const handle = tile.querySelector<HTMLElement>(".tile-drag");
-              if (!handle) return null;
-              const [d] = Draggable.create(handle, {
-                type: "x,y",
-                bounds: stage,
-                onRelease() {
-                  const tw = gsap.to(handle, {
-                    x: 0,
-                    y: 0,
-                    duration: 0.55,
-                    ease: "back.out(1.7)",
-                    onComplete: () => {
-                      activeTweens.delete(tw);
-                    },
-                  });
-                  activeTweens.add(tw);
-                },
-              });
-              if (!interactive) d.disable();
-              return d as DragHandle;
-            })
-            .filter((d): d is DragHandle => d !== null);
-        });
+        void import("gsap/Draggable")
+          .then(({ Draggable }) => {
+            if (cancelled) return;
+            gsap.registerPlugin(Draggable);
+            drags = tiles
+              .map((tile) => {
+                const handle = tile.querySelector<HTMLElement>(".tile-drag");
+                if (!handle) return null;
+                const [d] = Draggable.create(handle, {
+                  type: "x,y",
+                  bounds: stage,
+                  onRelease() {
+                    const tw = gsap.to(handle, {
+                      x: 0,
+                      y: 0,
+                      duration: 0.55,
+                      ease: "back.out(1.7)",
+                      onComplete: () => {
+                        activeTweens.delete(tw);
+                      },
+                    });
+                    activeTweens.add(tw);
+                  },
+                });
+                if (!interactive) d.disable();
+                return d as DragHandle;
+              })
+              .filter((d): d is DragHandle => d !== null);
+          })
+          .catch(() => {
+            // Gracefully degrade if Draggable chunk fails to load.
+          });
 
         const onVisibility = () => {
           if (document.hidden) {
@@ -625,6 +630,7 @@ export function Hero() {
             end: "+=140%",
             pin: true,
             scrub: true,
+            refreshPriority: 7,
             onUpdate: (self) => {
               browser.style.setProperty("--skin", self.progress.toFixed(3));
               syncDrifts(self.progress > 0.04 || document.hidden);
@@ -691,6 +697,7 @@ export function Hero() {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         build();
+        ScrollTrigger.sort();
         ScrollTrigger.refresh();
       }, 150);
     };

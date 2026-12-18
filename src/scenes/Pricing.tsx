@@ -59,6 +59,7 @@ export function Pricing() {
         trigger: section,
         start: "top 70%",
         once: true,
+        refreshPriority: 2,
         onEnter: () => {
           cards.forEach((card, i) => {
             delayed.push(gsap.delayedCall(i * 0.07, () => shake(card)));

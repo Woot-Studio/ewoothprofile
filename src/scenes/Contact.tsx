@@ -24,6 +24,7 @@ export function Contact() {
           trigger: section,
           start: "top 68%",
           toggleActions: "play none none reverse",
+          refreshPriority: 0,
         },
       });
       if (logo) tl.from(logo, { y: -70, scale: 0.28, autoAlpha: 0, duration: 0.9, ease: "expo.inOut" });
@@ -114,9 +115,9 @@ export function Contact() {
   );
 }
 
-export function Footer() {
+export function Footer({ inert = false }: { inert?: boolean }) {
   return (
-    <footer className="footer">
+    <footer className="footer" inert={inert}>
       <span>© 2026 Ewooth Studio. Hak cipta dilindungi.</span>
       <span>Kami bantu bisnis lokal tampil lebih meyakinkan di internet.</span>
     </footer>

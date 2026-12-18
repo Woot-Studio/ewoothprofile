@@ -216,6 +216,7 @@ export function Header({ waiting = false }: Props) {
     <header
       ref={head}
       className={`header${open ? " open" : ""}${solid ? " solid" : ""}`}
+      inert={waiting}
       onBlur={handleBlur}
       onMouseLeave={() => {
         if (desktopMQ.current?.matches) armClose();

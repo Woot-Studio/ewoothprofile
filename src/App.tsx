@@ -46,7 +46,7 @@ export function App() {
 
   return (
     <>
-      <a className="skip" href="#main-content">
+      <a className="skip" href="#main-content" inert={!introDone}>
         Langsung ke isi
       </a>
       {!introDone ? <Intro onDone={handleIntroDone} /> : null}
@@ -61,7 +61,7 @@ export function App() {
         <Work />
         <Contact />
       </main>
-      <Footer />
+      <Footer inert={!introDone} />
     </>
   );
 }

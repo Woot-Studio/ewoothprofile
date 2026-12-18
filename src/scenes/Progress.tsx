@@ -49,6 +49,7 @@ export function Progress() {
           end: "+=300%",
           pin: true,
           scrub: 1,
+          refreshPriority: 5,
           onUpdate: (self) => {
             syncStops(self.progress);
           },
@@ -95,6 +96,7 @@ export function Progress() {
           start: "top top",
           end: "bottom bottom",
           scrub: true,
+          refreshPriority: 5,
           onUpdate: (self) => {
             const active = Math.min(panels.length - 1, Math.floor(self.progress * panels.length));
             show(active);
