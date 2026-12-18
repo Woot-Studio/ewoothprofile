@@ -116,4 +116,23 @@ test.describe("Accessibility (WCAG 2.2 AA & Structural Semantics)", () => {
 
     await context.close();
   });
+
+  test("branded /404.html passes axe-core WCAG 2.0/2.1/2.2 A & AA with 0 violations", async ({ page }) => {
+    await page.goto("/404.html", { waitUntil: "networkidle" });
+
+    await expect(page.locator("html")).toHaveAttribute("lang", "id");
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(page.locator("h1")).toContainText("Halaman tidak ditemukan");
+    await expect(page.locator('a[href="/"]')).toContainText("Kembali ke Beranda");
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+    expect(
+      results.violations,
+      `axe violations (/404.html): ${JSON.stringify(
+        results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => n.html) })),
+        null,
+        2,
+      )}`,
+    ).toEqual([]);
+  });
 });

@@ -1,14 +1,49 @@
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
-  test("Intro animation completes, unmounts cleanly, sets sessionStorage, and skips meter on revisit", async ({
-    page,
-  }) => {
-    await page.goto("/", { waitUntil: "networkidle" });
+function readCspFromHeaders(): string {
+  const raw = fs.readFileSync(path.resolve("public/_headers"), "utf-8");
+  const match = raw.match(/^\s*Content-Security-Policy:\s*(.+)$/m);
+  if (!match) throw new Error("Content-Security-Policy header not found in public/_headers");
+  return match[1].trim();
+}
 
-    // Intro initially present, main inert
+test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
+  test("Intro animation completes, keeps background inert during curtain, unmounts cleanly, sets sessionStorage, and skips meter on revisit", async ({
+    page,
+    isMobile,
+  }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    // While .intro is visible, skip link, header, main, and footer must ALL be inert
     await expect(page.locator(".intro")).toHaveCount(1);
-    expect(await page.evaluate(() => document.querySelector<HTMLElement>("main")?.inert)).toBe(true);
+    const duringIntroInert = await page.evaluate(() => ({
+      skipInert: document.querySelector<HTMLElement>("a.skip")?.inert,
+      headerInert: document.querySelector<HTMLElement>("header.header")?.inert,
+      mainInert: document.querySelector<HTMLElement>("main#main-content")?.inert,
+      footerInert: document.querySelector<HTMLElement>("footer.footer")?.inert,
+    }));
+    expect(duringIntroInert).toEqual({
+      skipInert: true,
+      headerInert: true,
+      mainInert: true,
+      footerInert: true,
+    });
+
+    // Attempting to click/tap the logo button coordinates behind the Intro curtain must NOT open the menu
+    const logoBox = await page.locator(".logo-btn").boundingBox();
+    expect(logoBox).not.toBeNull();
+    if (logoBox) {
+      const cx = logoBox.x + logoBox.width / 2;
+      const cy = logoBox.y + logoBox.height / 2;
+      if (isMobile) {
+        await page.touchscreen.tap(cx, cy);
+      } else {
+        await page.mouse.click(cx, cy);
+      }
+      await expect(page.locator("header.header")).not.toHaveClass(/\bopen\b/);
+    }
 
     // Wait for intro to finish & unmount cleanly
     await expect(page.locator(".intro")).toHaveCount(0, { timeout: 6000 });
@@ -17,14 +52,20 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
       return {
         waiting: btn.classList.contains("waiting"),
         logoOpacity: parseFloat(getComputedStyle(btn).opacity),
-        mainInert: document.querySelector<HTMLElement>("main")?.inert,
+        skipInert: document.querySelector<HTMLElement>("a.skip")?.inert,
+        headerInert: document.querySelector<HTMLElement>("header.header")?.inert,
+        mainInert: document.querySelector<HTMLElement>("main#main-content")?.inert,
+        footerInert: document.querySelector<HTMLElement>("footer.footer")?.inert,
         stored: sessionStorage.getItem("ewooth-intro"),
       };
     });
     expect(afterIntro).toEqual({
       waiting: false,
       logoOpacity: 1,
+      skipInert: false,
+      headerInert: false,
       mainInert: false,
+      footerInert: false,
       stored: "1",
     });
 
@@ -194,12 +235,12 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
     await context.close();
   });
 
-  test("Services tabs & Redesign slider work via click, keyboard, and drag", async ({ page }) => {
+  test("Services tabs & Redesign slider work via click, keyboard, and drag", async ({ page, isMobile }) => {
     await page.goto("/?nointro=1", { waitUntil: "networkidle" });
     await page.evaluate(() => {
       document.getElementById("layanan")?.scrollIntoView({ behavior: "instant" });
     });
-    await page.waitForTimeout(300);
+    await expect(page.locator("#service-tab-compro")).toBeVisible();
 
     const tabCompro = page.locator("#service-tab-compro");
     const tabLanding = page.locator("#service-tab-landing");
@@ -233,12 +274,27 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
     await expect(tabRedesign).toBeFocused();
     await expect(tabRedesign).toHaveAttribute("aria-selected", "true");
 
-    // Wait for desktop scrub (1s) to bring redesign layer visible
-    await expect(page.locator(".slayer.redesign")).toBeVisible();
-    await page.waitForTimeout(1150);
+    // Wait deterministically for scrub to settle and redesign layer + slider to finish animating
+    const redesignLayer = page.locator(".slayer.redesign");
+    const slider = page.locator('.slayer.redesign [role="slider"]');
+    await expect(redesignLayer).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          redesignLayer.evaluate((el) => ({
+            opacity: parseFloat(getComputedStyle(el).opacity),
+            visibility: getComputedStyle(el).visibility,
+          })),
+        { timeout: 4000 },
+      )
+      .toEqual({ opacity: 1, visibility: "visible" });
+    if (!isMobile) {
+      await expect
+        .poll(async () => Number(await slider.getAttribute("aria-valuenow")), { timeout: 4000 })
+        .toBe(20);
+    }
 
     // Redesign slider keyboard interaction
-    const slider = page.locator('.slayer.redesign [role="slider"]');
     await expect(slider).toHaveAttribute("tabindex", "0");
     await slider.focus();
     const beforeVal = Number(await slider.getAttribute("aria-valuenow"));
@@ -376,5 +432,220 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.locator("h1")).toBeVisible();
     expect(pageErrors).toEqual([]);
+  });
+
+  test("viewport width resize preserves downstream ScrollTrigger pin spacers and section alignment", async ({
+    browser,
+    isMobile,
+  }) => {
+    const context = await browser.newContext({
+      viewport: isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      isMobile,
+      hasTouch: isMobile,
+    });
+    const page = await context.newPage();
+
+    await page.goto("/?nointro=1", { waitUntil: "networkidle" });
+    await page.waitForTimeout(250);
+
+    if (!isMobile) {
+      // Desktop resize: 1440x900 -> 1200x900 triggers Hero rebuild + ScrollTrigger.sort() + refresh()
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await page.waitForTimeout(450);
+
+      const jumpViaNav = async (href: string) => {
+        await page.locator(".nav-shell").hover();
+        await expect(page.locator("header.header")).toHaveClass(/\bopen\b/);
+        await page.locator(`nav#site-nav a[href="${href}"]`).first().click();
+        await page.waitForFunction(
+          () =>
+            new Promise<boolean>((resolve) => {
+              let lastY = window.scrollY;
+              let stable = 0;
+              const check = () => {
+                if (Math.abs(window.scrollY - lastY) < 2) {
+                  stable += 1;
+                  if (stable >= 4) return resolve(true);
+                } else {
+                  stable = 0;
+                  lastY = window.scrollY;
+                }
+                requestAnimationFrame(check);
+              };
+              requestAnimationFrame(check);
+            }),
+          { timeout: 6000 },
+        );
+      };
+
+      // Verify #layanan lands near its pin-spacer top (not shifted by 1350px)
+      await jumpViaNav("#layanan");
+      const layananAlignment = await page.evaluate(() => {
+        const el = document.getElementById("layanan")!;
+        const spacer = el.closest<HTMLElement>(".pin-spacer") ?? el;
+        const spacerTop = spacer.getBoundingClientRect().top + window.scrollY;
+        return {
+          scrollY: Math.round(window.scrollY),
+          spacerTop: Math.round(spacerTop),
+          sectionTop: Math.round(el.getBoundingClientRect().top),
+        };
+      });
+      expect(Math.abs(layananAlignment.scrollY - layananAlignment.spacerTop)).toBeLessThanOrEqual(40);
+      expect(Math.abs(layananAlignment.sectionTop)).toBeLessThanOrEqual(40);
+
+      // Verify #portofolio lands near its pin-spacer top with slide 1 (ewooth) active — NOT shifted onto #harga
+      await jumpViaNav("#portofolio");
+      const portoAlignment = await page.evaluate(() => {
+        const el = document.getElementById("portofolio")!;
+        const spacer = el.closest<HTMLElement>(".pin-spacer") ?? el;
+        const spacerTop = spacer.getBoundingClientRect().top + window.scrollY;
+        const ewooth = document.querySelector<HTMLElement>('.wslide[data-slug="ewooth"]')!;
+        const cocopra = document.querySelector<HTMLElement>('.wslide[data-slug="cocopra"]')!;
+        return {
+          scrollY: Math.round(window.scrollY),
+          spacerTop: Math.round(spacerTop),
+          ewoothTop: Math.round(ewooth.getBoundingClientRect().top),
+          cocopraTop: Math.round(cocopra.getBoundingClientRect().top),
+        };
+      });
+      expect(Math.abs(portoAlignment.scrollY - portoAlignment.spacerTop)).toBeLessThanOrEqual(40);
+      expect(Math.abs(portoAlignment.ewoothTop)).toBeLessThanOrEqual(40);
+      expect(portoAlignment.cocopraTop).toBeGreaterThan(200);
+    } else {
+      // Mobile resize: 390x844 -> 430x844 must keep #proses top aligned to Panel 1 (Brief, index 0), NOT Panel 3
+      await page.setViewportSize({ width: 430, height: 844 });
+      await page.waitForTimeout(450);
+
+      await page.evaluate(() => {
+        const sec = document.getElementById("proses")!;
+        const top = sec.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({ top, behavior: "instant" });
+      });
+      await page.waitForTimeout(250);
+
+      const activePanelIndex = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("#proses .panel")].findIndex((p) =>
+          p.classList.contains("on"),
+        ),
+      );
+      expect(activePanelIndex).toBe(0);
+    }
+
+    await context.close();
+  });
+
+  test("enforces exact public/_headers Content-Security-Policy with 0 violations on full walk and /404.html", async ({
+    browser,
+    isMobile,
+  }) => {
+    const csp = readCspFromHeaders();
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src 'self'");
+
+    const context = await browser.newContext({
+      viewport: isMobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+      isMobile,
+      hasTouch: isMobile,
+    });
+    const page = await context.newPage();
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedResponses: string[] = [];
+
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("response", (res) => {
+      if (res.status() >= 400 && !res.url().endsWith("/404.html")) {
+        failedResponses.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
+    await page.addInitScript(() => {
+      (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => {
+        (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+          `${e.effectiveDirective}: ${e.blockedURI}`,
+        );
+      });
+    });
+
+    await page.route("**/*", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: {
+          ...response.headers(),
+          "content-security-policy": csp,
+        },
+      });
+    });
+
+    // 1. Fresh load with Intro -> unmount
+    const mainResp = await page.goto("/", { waitUntil: "networkidle" });
+    expect(mainResp?.headers()["content-security-policy"]).toBe(csp);
+    await expect(page.locator(".intro")).toHaveCount(0, { timeout: 6000 });
+
+    // 2. Pointer interaction + full scroll walk (exercises variable font, logo eyes, lazy Draggable, WebP assets)
+    if (!isMobile) {
+      await page.mouse.move(320, 220);
+      await page.mouse.move(780, 420);
+    }
+    await page.evaluate(async () => {
+      const max = document.documentElement.scrollHeight;
+      for (let y = 0; y <= max; y += 900) {
+        window.scrollTo({ top: y, behavior: "instant" });
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    });
+
+    // 3. Services tabs & Redesign slider under live CSP
+    await page.evaluate(() => {
+      document.getElementById("layanan")?.scrollIntoView({ behavior: "instant" });
+    });
+    await page.locator("#service-tab-landing").click();
+    await page.locator("#service-tab-redesign").click();
+    const slider = page.locator('.slayer.redesign [role="slider"]');
+    await expect(page.locator(".slayer.redesign")).toBeVisible();
+    await expect
+      .poll(() =>
+        page.locator(".slayer.redesign").evaluate((el) => parseFloat(getComputedStyle(el).opacity)),
+      )
+      .toBe(1);
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+
+    // 4. Header open & close under live CSP
+    if (isMobile) {
+      await page.locator(".logo-btn").tap();
+      await expect(page.locator("header.header")).toHaveClass(/\bopen\b/);
+      await page.locator(".logo-btn").tap();
+    } else {
+      await page.locator(".nav-shell").hover();
+      await expect(page.locator("header.header")).toHaveClass(/\bopen\b/);
+      await page.mouse.click(40, 420);
+    }
+
+    const indexViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations: string[] }).__cspViolations,
+    );
+    expect(indexViolations).toEqual([]);
+
+    // 5. /404.html under identical live CSP header
+    const notFoundResp = await page.goto("/404.html", { waitUntil: "networkidle" });
+    expect(notFoundResp?.headers()["content-security-policy"]).toBe(csp);
+    await expect(page.locator("h1")).toContainText("Halaman tidak ditemukan");
+    const notFoundViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations: string[] }).__cspViolations,
+    );
+    expect(notFoundViolations).toEqual([]);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(failedResponses).toEqual([]);
+
+    await context.close();
   });
 });
