@@ -99,10 +99,9 @@ test.describe("Navigation & Header Interactions", () => {
       await logoBtn.tap();
       await expect(header).not.toHaveClass(/\bopen\b/);
     } else {
-      // On desktop, wait >350ms past hover-open guard so explicit 2nd click closes cleanly
+      // On desktop, explicit 1st click after Escape opens and immediate 2nd click toggles closed
       await logoBtn.click();
       await expect(header).toHaveClass(/\bopen\b/);
-      await page.waitForTimeout(400);
       await logoBtn.click();
       await expect(header).not.toHaveClass(/\bopen\b/);
     }
