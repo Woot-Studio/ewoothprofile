@@ -55,3 +55,9 @@ Test suites under `tests/` cover navigation (`navigation.spec.ts`), business/CTA
   - Validate locally without deploying via `npm run deploy:check`.
 - **Pull request verification:** `.github/workflows/verify.yml` runs `npm ci`, `npm run build`, `npx wrangler deploy --dry-run`, `npm audit --audit-level=high`, static asset checks, and Playwright + axe-core tests.
 - **GitHub Pages fallback:** `.github/workflows/deploy.yml` has its automatic `push` trigger disabled so pushes to `main` never race with Cloudflare Workers; it remains available strictly via manual `workflow_dispatch` with a configurable `base_path` (`VITE_BASE`).
+
+## Rollback & Recovery
+
+- **Instant Workers rollback:** Authenticate with `npx wrangler login`, inspect recent versions with `npx wrangler deployments list`, and roll back immediately with `npx wrangler rollback`.
+- **Git revert:** Revert the offending commit on `main` (`git revert <sha>`) to trigger a clean rebuild, or run `npm ci && npm run deploy` from a known-good checkout.
+- **Full audit & operational recovery guide:** See [docs/engineering-audit-report.md](docs/engineering-audit-report.md).
