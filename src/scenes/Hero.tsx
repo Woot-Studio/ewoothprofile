@@ -1,10 +1,14 @@
 import { useLayoutEffect, useRef } from "react";
-import { Draggable, gsap } from "../gsap-setup";
-import { registerShot, WA } from "../shots";
+import { WA } from "../constants";
+import { gsap, ScrollTrigger } from "../gsap-setup";
+import { registerShot } from "../shots";
 
 const ORDER = ["nav", "hero", "price", "form", "lines", "mini", "wa"] as const;
+type TileId = (typeof ORDER)[number];
 
-const SCATTER: Record<string, { x: number; y: number; w: number; h: number; r: number }> = {
+type ScatterSpec = { x: number; y: number; w: number; h: number; r: number };
+
+const SCATTER: Record<TileId, ScatterSpec> = {
   nav: { x: 0.74, y: 0.18, w: 230, h: 52, r: -6 },
   hero: { x: 0.72, y: 0.3, w: 270, h: 160, r: 7 },
   price: { x: 0.8, y: 0.54, w: 186, h: 108, r: 5 },
@@ -14,7 +18,10 @@ const SCATTER: Record<string, { x: number; y: number; w: number; h: number; r: n
   lines: { x: 0.84, y: 0.66, w: 156, h: 120, r: 8 },
 };
 
-function Art({ id }: { id: string }) {
+const MOBILE_ROTS: readonly number[] = [-7, 6, -3, -4, 5, 4, -4];
+const SCROLLED_H1_COLOR = "#6c7e8f";
+
+function Art({ id }: { id: TileId }) {
   if (id === "nav") {
     return (
       <div className="art art-nav">
@@ -80,18 +87,14 @@ function Art({ id }: { id: string }) {
   );
 }
 
-function splitChars(root: HTMLElement) {
-  const nodes: Text[] = [];
-  const walk = (n: Node) => {
-    n.childNodes.forEach((c) => {
-      if (c.nodeType === Node.TEXT_NODE && c.textContent) nodes.push(c as Text);
-      else if (c.nodeType === Node.ELEMENT_NODE && (c as HTMLElement).tagName !== "BR") walk(c);
-    });
-  };
-  walk(root);
-  nodes.forEach((tn) => {
+function splitChars(root: HTMLElement): () => void {
+  const lines = [...root.querySelectorAll<HTMLElement>(".ln")].map((el) => ({
+    el,
+    text: el.textContent ?? "",
+  }));
+  lines.forEach(({ el, text }) => {
     const frag = document.createDocumentFragment();
-    for (const ch of tn.textContent ?? "") {
+    for (const ch of text) {
       if (ch === " ") {
         frag.append(" ");
         continue;
@@ -101,9 +104,21 @@ function splitChars(root: HTMLElement) {
       s.textContent = ch;
       frag.append(s);
     }
-    tn.parentNode?.replaceChild(frag, tn);
+    el.replaceChildren(frag);
   });
+  return () => {
+    lines.forEach(({ el, text }) => {
+      el.textContent = text;
+    });
+  };
 }
+
+type DragHandle = {
+  enable: () => void;
+  disable: () => void;
+  kill: () => void;
+  isDragging: boolean;
+};
 
 export function Hero() {
   const root = useRef<HTMLElement>(null);
@@ -111,341 +126,593 @@ export function Hero() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    const mm = gsap.matchMedia();
 
-    mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-      const stage = section.querySelector(".stage") as HTMLElement;
-      const copy = section.querySelector(".copy") as HTMLElement;
-      const h1 = section.querySelector(".desk-lines") as HTMLElement;
-      const body = section.querySelector(".hero-body") as HTMLElement;
-      const ctas = section.querySelector(".hero-ctas") as HTMLElement;
-      const browser = section.querySelector(".browser") as HTMLElement;
-      const tiles = ORDER.map((id) => section.querySelector(`.tile[data-id="${id}"]`) as HTMLElement);
+    let mm: gsap.MatchMedia | null = null;
+    let resizeTimer = 0;
+    let lastWidth = window.innerWidth;
 
-      if (!h1.querySelector(".ch")) splitChars(h1);
+    const build = () => {
+      mm?.revert();
+      mm = gsap.matchMedia();
 
-      const k = Math.min(1.12, Math.max(0.72, window.innerWidth / 1280));
-      const stageBox = () => stage.getBoundingClientRect();
-
-      const browserBox = () => browser.getBoundingClientRect();
-      const slots = tiles.map((tile) => {
-        const b = browserBox();
-        const r = tile.getBoundingClientRect();
-        return { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height };
-      });
-
-      tiles.forEach((tile, i) => {
-        const sc = SCATTER[ORDER[i]];
-        const s = stageBox();
-        const b = browserBox();
-        gsap.set(tile, {
-          position: "absolute",
-          left: sc.x * s.width - (b.left - s.left),
-          top: sc.y * s.height - (b.top - s.top),
-          width: sc.w * k,
-          height: sc.h * k,
-          rotation: sc.r,
-          zIndex: 5,
-        });
-      });
-
-      const dx = () => {
-        const s = stageBox();
-        const c = copy.getBoundingClientRect();
-        const target = Math.max(28, s.width * 0.055);
-        return target - (c.left - s.left);
-      };
-
-      const chrome = section.querySelector(".browser-chrome") as HTMLElement;
-      browser.style.setProperty("--skin", "0");
-      gsap.set(chrome, { autoAlpha: 0 });
-      gsap.set(h1, { color: "#17324A" });
-      gsap.set(copy, { x: dx(), y: 36 });
-
-      const tl = gsap.timeline({
-        defaults: { ease: "none" },
-        scrollTrigger: {
-          trigger: section,
-          start: "top top",
-          end: "+=150%",
-          pin: true,
-          scrub: true,
-          onUpdate: (self) => {
-            browser.style.setProperty("--skin", self.progress.toFixed(3));
-          },
-        },
-      });
-
-      tl.to(copy, { x: 0, y: 0, duration: 1 }, 0);
-      tl.to(h1, { color: "#B5BFC8", duration: 1 }, 0);
-      tl.to([body, ctas], { autoAlpha: 0, duration: 0.55 }, 0);
-      tl.to(chrome, { autoAlpha: 1, duration: 0.7 }, 0.15);
-
-      tiles.forEach((tile, i) => {
-        const slot = slots[i];
-        tl.to(
-          tile,
-          {
-            left: slot.left,
-            top: slot.top,
-            width: slot.width,
-            height: slot.height,
-            rotation: 0,
-            duration: 1,
-          },
-          0,
+      mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
+        const stage = section.querySelector<HTMLElement>(".stage");
+        const copy = section.querySelector<HTMLElement>(".copy");
+        const h1 = section.querySelector<HTMLElement>(".desk-lines");
+        const body = section.querySelector<HTMLElement>(".hero-body");
+        const ctas = section.querySelector<HTMLElement>(".hero-ctas");
+        const browser = section.querySelector<HTMLElement>(".browser");
+        const chrome = section.querySelector<HTMLElement>(".browser-chrome");
+        const tiles = ORDER.map((id) => section.querySelector<HTMLElement>(`.tile[data-id="${id}"]`)).filter(
+          (el): el is HTMLElement => el !== null,
         );
-      });
+        if (!stage || !copy || !h1 || !body || !ctas || !browser || !chrome || tiles.length !== ORDER.length) {
+          return;
+        }
 
-      const drifts = tiles.map((tile, i) =>
-        gsap.to(tile.querySelector(".drift"), {
-          y: i % 2 === 0 ? 8 : -8,
-          duration: 4.2 + (i % 4) * 0.45,
-          yoyo: true,
-          repeat: -1,
-          ease: "sine.inOut",
-          delay: i * 0.25,
-        }),
-      );
+        const restoreChars = splitChars(h1);
 
-      const drags = tiles.map((tile) => {
-        const handle = tile.querySelector(".tile-drag") as HTMLElement;
-        const [d] = Draggable.create(handle, {
-          type: "x,y",
-          bounds: stage,
-          onRelease() {
-            gsap.to(handle, { x: 0, y: 0, duration: 0.55, ease: "back.out(1.7)" });
+        const k = Math.min(1.12, Math.max(0.72, window.innerWidth / 1280));
+        const stageRect = stage.getBoundingClientRect();
+        const browserRect = browser.getBoundingClientRect();
+        const copyRect = copy.getBoundingClientRect();
+
+        // Batch all initial slot measurements before applying absolute scatter styles.
+        const slots = tiles.map((tile) => {
+          const r = tile.getBoundingClientRect();
+          return {
+            left: r.left - browserRect.left,
+            top: r.top - browserRect.top,
+            width: r.width,
+            height: r.height,
+          };
+        });
+
+        tiles.forEach((tile, i) => {
+          const sc = SCATTER[ORDER[i]];
+          gsap.set(tile, {
+            position: "absolute",
+            left: sc.x * stageRect.width - (browserRect.left - stageRect.left),
+            top: sc.y * stageRect.height - (browserRect.top - stageRect.top),
+            width: sc.w * k,
+            height: sc.h * k,
+            rotation: sc.r,
+            zIndex: 5,
+          });
+        });
+
+        const targetCopyLeft = Math.max(28, stageRect.width * 0.055);
+        const startCopyX = targetCopyLeft - (copyRect.left - stageRect.left);
+
+        browser.style.setProperty("--skin", "0");
+        gsap.set(chrome, { autoAlpha: 0 });
+        gsap.set(h1, { color: "#17324A" });
+        gsap.set(copy, { x: startCopyX, y: 36 });
+
+        const activeTweens = new Set<gsap.core.Tween>();
+        let drags: DragHandle[] = [];
+        let cancelled = false;
+        let visible = true;
+        let interactive = true;
+
+        const drifts = tiles
+          .map((tile, i) => {
+            const driftEl = tile.querySelector<HTMLElement>(".drift");
+            if (!driftEl) return null;
+            return gsap.to(driftEl, {
+              y: i % 2 === 0 ? 8 : -8,
+              duration: 4.2 + (i % 4) * 0.45,
+              yoyo: true,
+              repeat: -1,
+              ease: "sine.inOut",
+              delay: i * 0.25,
+            });
+          })
+          .filter((tw): tw is gsap.core.Tween => tw !== null);
+
+        const quicks = tiles.map((tile) => {
+          const handle = tile.querySelector<HTMLElement>(".tile-drag") ?? tile;
+          return {
+            x: gsap.quickTo(handle, "x", { duration: 0.45, ease: "power3.out" }),
+            y: gsap.quickTo(handle, "y", { duration: 0.45, ease: "power3.out" }),
+            el: handle,
+            repelled: false,
+          };
+        });
+
+        const syncInteractive = (progress: number) => {
+          const next = progress < 0.04 && visible && !document.hidden;
+          if (next === interactive) return;
+          interactive = next;
+          if (interactive) {
+            drags.forEach((d) => d.enable());
+            drifts.forEach((d) => d.resume());
+          } else {
+            drifts.forEach((d) => d.pause());
+            drags.forEach((d) => d.disable());
+            quicks.forEach((q) => {
+              q.repelled = false;
+              gsap.set(q.el, { x: 0, y: 0 });
+            });
+          }
+        };
+
+        let raf = 0;
+        let px = -9999;
+        let py = -9999;
+        let pointerActive = false;
+        let pointerDirty = false;
+        let scrollDirty = false;
+
+        const chars = [...h1.querySelectorAll<HTMLElement>(".ch")];
+        const weights = chars.map(() => 800);
+        const writtenWeights = chars.map(() => 800);
+
+        // Cache character centers using transform-invariant layout offsets relative to copy.
+        const charOffsets = chars.map((ch) => {
+          let ox = ch.offsetLeft;
+          let oy = ch.offsetTop;
+          let parent = ch.offsetParent;
+          while (parent instanceof HTMLElement && parent !== copy) {
+            ox += parent.offsetLeft;
+            oy += parent.offsetTop;
+            parent = parent.offsetParent;
+          }
+          return {
+            dx: ox + ch.offsetWidth / 2,
+            dy: oy + ch.offsetHeight / 2,
+          };
+        });
+
+        const resetLogoEyes = () => {
+          document.querySelectorAll<SVGGElement>(".logo-eye").forEach((eye) => {
+            eye.style.transform = "";
+          });
+        };
+
+        const updateLogoEyes = () => {
+          const eyes = [...document.querySelectorAll<SVGGElement>(".logo-eye")];
+          if (eyes.length === 0) return;
+          const vh = window.innerHeight;
+          const measurements: Array<{ eye: SVGGElement; rect: DOMRect }> = [];
+          for (const eye of eyes) {
+            const svg = eye.ownerSVGElement;
+            if (!svg) continue;
+            const rect = svg.getBoundingClientRect();
+            if (rect.width === 0 || rect.bottom < 0 || rect.top > vh) continue;
+            measurements.push({ eye, rect });
+          }
+          for (const { eye, rect } of measurements) {
+            const ox = Math.max(-2, Math.min(2, (px - (rect.left + rect.width / 2)) / 70));
+            const oy = Math.max(-2, Math.min(2, (py - (rect.top + rect.height / 2)) / 90));
+            eye.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px)`;
+          }
+        };
+
+        const tick = () => {
+          raf = 0;
+          if (document.hidden) return;
+
+          if (pointerDirty) {
+            pointerDirty = false;
+            if (pointerActive) updateLogoEyes();
+            else resetLogoEyes();
+          }
+
+          if (!visible) return;
+
+          const p = tl.progress();
+          syncInteractive(p);
+
+          let keepRunning = false;
+
+          if (pointerActive || scrollDirty || writtenWeights.some((w) => w < 799.8)) {
+            scrollDirty = false;
+            const cr = copy.getBoundingClientRect();
+            for (let i = 0; i < chars.length; i += 1) {
+              const cx = cr.left + charOffsets[i].dx;
+              const cy = cr.top + charOffsets[i].dy;
+              const dist = pointerActive ? Math.hypot(px - cx, py - cy) : Infinity;
+              const target = dist < 140 ? 200 + (600 * dist) / 140 : 800;
+              const delta = target - weights[i];
+              if (Math.abs(delta) < 0.25) {
+                weights[i] = target;
+              } else {
+                weights[i] += delta * 0.15;
+                keepRunning = true;
+              }
+              if (Math.abs(weights[i] - writtenWeights[i]) >= 0.2) {
+                writtenWeights[i] = weights[i];
+                chars[i].style.fontVariationSettings = `"wght" ${weights[i].toFixed(1)}`;
+              }
+            }
+          }
+
+          if (interactive && (pointerActive || quicks.some((q) => q.repelled))) {
+            const tileRects = pointerActive ? tiles.map((tile) => tile.getBoundingClientRect()) : [];
+            for (let i = 0; i < tiles.length; i += 1) {
+              const drag = drags[i];
+              if (drag?.isDragging) continue;
+              if (!pointerActive) {
+                if (quicks[i].repelled) {
+                  quicks[i].x(0);
+                  quicks[i].y(0);
+                  quicks[i].repelled = false;
+                }
+                continue;
+              }
+              const r = tileRects[i];
+              const dxr = px - (r.left + r.width / 2);
+              const dyr = py - (r.top + r.height / 2);
+              const dist = Math.hypot(dxr, dyr) || 1;
+              if (dist < 170) {
+                const f = (1 - dist / 170) * 40;
+                quicks[i].x((-dxr / dist) * f);
+                quicks[i].y((-dyr / dist) * f);
+                quicks[i].repelled = true;
+              } else if (quicks[i].repelled) {
+                quicks[i].x(0);
+                quicks[i].y(0);
+                quicks[i].repelled = false;
+              }
+            }
+          }
+
+          if (keepRunning) {
+            raf = window.requestAnimationFrame(tick);
+          }
+        };
+
+        const scheduleFrame = () => {
+          if (raf || document.hidden) return;
+          raf = window.requestAnimationFrame(tick);
+        };
+
+        const tl = gsap.timeline({
+          defaults: { ease: "none" },
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "+=150%",
+            pin: true,
+            scrub: true,
+            onUpdate: (self) => {
+              browser.style.setProperty("--skin", self.progress.toFixed(3));
+              syncInteractive(self.progress);
+              if (pointerActive) {
+                scrollDirty = true;
+                scheduleFrame();
+              }
+            },
+            onLeave: () => {
+              syncInteractive(1);
+            },
+            onEnterBack: () => {
+              syncInteractive(tl.progress());
+              if (pointerActive) {
+                scrollDirty = true;
+                scheduleFrame();
+              }
+            },
           },
         });
-        return d;
-      });
 
-      const quicks = tiles.map((tile) => {
-        const handle = tile.querySelector(".tile-drag") as HTMLElement;
-        return {
-          x: gsap.quickTo(handle, "x", { duration: 0.45, ease: "power3.out" }),
-          y: gsap.quickTo(handle, "y", { duration: 0.45, ease: "power3.out" }),
-          el: handle,
-        };
-      });
+        tl.to(copy, { x: 0, y: 0, duration: 1 }, 0);
+        tl.to(h1, { color: SCROLLED_H1_COLOR, duration: 1 }, 0);
+        tl.to([body, ctas], { autoAlpha: 0, duration: 0.55 }, 0);
+        tl.to(chrome, { autoAlpha: 1, duration: 0.7 }, 0.15);
 
-      const chars = [...h1.querySelectorAll<HTMLElement>(".ch")];
-      const weights = chars.map(() => 800);
-      let px = window.innerWidth / 2;
-      let py = window.innerHeight / 2;
-      let raf = 0;
-      let visible = true;
-      let interactive = true;
-
-      const tick = () => {
-        raf = 0;
-        if (!visible || document.hidden) return;
-        const p = tl.progress();
-        // Read geometry together before writing font variations to avoid repeated layout flushes.
-        const rects = chars.map((ch) => ch.getBoundingClientRect());
-        chars.forEach((ch, i) => {
-          const r = rects[i];
-          const dist = Math.hypot(px - (r.left + r.width / 2), py - (r.top + r.height / 2));
-          const target = dist < 140 ? 200 + (600 * dist) / 140 : 800;
-          weights[i] += (target - weights[i]) * 0.15;
-          ch.style.fontVariationSettings = `"wght" ${weights[i].toFixed(1)}`;
+        tiles.forEach((tile, i) => {
+          const slot = slots[i];
+          tl.to(
+            tile,
+            {
+              left: slot.left,
+              top: slot.top,
+              width: slot.width,
+              height: slot.height,
+              rotation: 0,
+              duration: 1,
+            },
+            0,
+          );
         });
-        if (p < 0.04) {
-          if (!interactive) {
-            drags.forEach((d) => d.enable());
-            interactive = true;
-          }
-          const tileRects = tiles.map((tile) => tile.getBoundingClientRect());
-          tiles.forEach((tile, i) => {
-            const r = tileRects[i];
-            const cx = r.left + r.width / 2;
-            const cy = r.top + r.height / 2;
-            const dxr = px - cx;
-            const dyr = py - cy;
-            const dist = Math.hypot(dxr, dyr) || 1;
-            if (dist < 170 && !drags[i].isDragging) {
-              const f = (1 - dist / 170) * 40;
-              quicks[i].x((-dxr / dist) * f);
-              quicks[i].y((-dyr / dist) * f);
-            } else if (!drags[i].isDragging && dist >= 170) {
-              quicks[i].x(0);
-              quicks[i].y(0);
+
+        // Lazy-load Draggable only for desktop motion-enabled sessions.
+        void import("gsap/Draggable").then(({ Draggable }) => {
+          if (cancelled) return;
+          gsap.registerPlugin(Draggable);
+          drags = tiles
+            .map((tile) => {
+              const handle = tile.querySelector<HTMLElement>(".tile-drag");
+              if (!handle) return null;
+              const [d] = Draggable.create(handle, {
+                type: "x,y",
+                bounds: stage,
+                onRelease() {
+                  const tw = gsap.to(handle, {
+                    x: 0,
+                    y: 0,
+                    duration: 0.55,
+                    ease: "back.out(1.7)",
+                    onComplete: () => {
+                      activeTweens.delete(tw);
+                    },
+                  });
+                  activeTweens.add(tw);
+                },
+              });
+              if (!interactive) d.disable();
+              return d as DragHandle;
+            })
+            .filter((d): d is DragHandle => d !== null);
+        });
+
+        const onVisibility = () => {
+          if (document.hidden) {
+            if (raf) {
+              window.cancelAnimationFrame(raf);
+              raf = 0;
             }
-          });
-          drifts.forEach((d) => d.resume());
-        } else if (interactive) {
-          drifts.forEach((d) => d.pause());
-          drags.forEach((d, i) => {
-            d.disable();
-            gsap.set(quicks[i].el, { x: 0, y: 0 });
-          });
-          interactive = false;
-        }
-        raf = requestAnimationFrame(tick);
-      };
-      const syncLoop = () => {
-        if (visible && !document.hidden) {
-          if (!raf) raf = requestAnimationFrame(tick);
-        } else {
-          cancelAnimationFrame(raf);
-          raf = 0;
-          drifts.forEach((d) => d.pause());
-        }
-      };
-      const observer = new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting;
-        syncLoop();
-      });
-      observer.observe(stage);
-      document.addEventListener("visibilitychange", syncLoop);
-      syncLoop();
-
-      const onPtr = (e: PointerEvent) => {
-        px = e.clientX;
-        py = e.clientY;
-        const eyeMove = (eye: Element) => {
-          const svg = (eye as SVGGraphicsElement).ownerSVGElement;
-          if (!svg) return;
-          const b = svg.getBoundingClientRect();
-          const ox = Math.max(-2, Math.min(2, (e.clientX - (b.left + b.width / 2)) / 70));
-          const oy = Math.max(-2, Math.min(2, (e.clientY - (b.top + b.height / 2)) / 90));
-          (eye as HTMLElement).style.transform = `translate(${ox}px, ${oy}px)`;
+          }
+          syncInteractive(tl.progress());
+          if (!document.hidden && visible && pointerActive) {
+            scheduleFrame();
+          }
         };
-        document.querySelectorAll(".logo-eye").forEach(eyeMove);
-      };
-      window.addEventListener("pointermove", onPtr);
 
-      const onTap = (e: Event) => {
-        const t = e.currentTarget as HTMLElement;
-        gsap.fromTo(t, { scale: 0.96 }, { scale: 1, duration: 0.3, ease: "back.out(2)" });
-      };
-      tiles.forEach((t) => t.addEventListener("pointerdown", onTap));
-
-      registerShot("s2", () => {
-        const st = tl.scrollTrigger;
-        if (st) window.scrollTo(0, st.end);
-      });
-
-      return () => {
-        cancelAnimationFrame(raf);
-        observer.disconnect();
-        document.removeEventListener("visibilitychange", syncLoop);
-        window.removeEventListener("pointermove", onPtr);
-        tiles.forEach((t) => t.removeEventListener("pointerdown", onTap));
-        drags.forEach((d) => d.kill());
-        drifts.forEach((d) => d.kill());
-      };
-    });
-
-    mm.add("(max-width: 767px) and (prefers-reduced-motion: no-preference)", () => {
-      const h1 = section.querySelector("h1") as HTMLElement;
-      const body = section.querySelector(".hero-body") as HTMLElement;
-      const ctas = section.querySelector(".hero-ctas") as HTMLElement;
-      const browser = section.querySelector(".browser") as HTMLElement;
-      const grid = section.querySelector(".browser-grid") as HTMLElement;
-      const tiles = ORDER.map((id) => section.querySelector(`.tile[data-id="${id}"]`) as HTMLElement);
-      const rots = [-7, 6, -3, -4, 5, 4, -4];
-
-      const boxOf = (el: HTMLElement) => {
-        const prev = el.style.transform;
-        el.style.transform = "none";
-        const r = el.getBoundingClientRect();
-        const g = grid.getBoundingClientRect();
-        const cs = getComputedStyle(grid);
-        const left = r.left - g.left - parseFloat(cs.paddingLeft);
-        const top = r.top - g.top - parseFloat(cs.paddingTop);
-        el.style.transform = prev;
-        return { left, top, width: r.width, height: r.height };
-      };
-
-      const start = tiles.map(boxOf);
-      const clusterH = browser.offsetHeight;
-      const headH = h1.getBoundingClientRect().height;
-      const endH = Math.max(360, Math.min(540, window.innerHeight - 96 - headH - 20));
-      browser.style.setProperty("--end-h", `${endH}px`);
-      browser.classList.add("phone");
-      const slots = tiles.map(boxOf);
-      browser.classList.remove("phone");
-
-      gsap.set(browser, { height: clusterH });
-      gsap.set([body, ctas], { overflow: "hidden" });
-      gsap.set(body, { height: body.offsetHeight });
-      gsap.set(ctas, { height: ctas.offsetHeight });
-      tiles.forEach((tile, i) => {
-        gsap.set(tile, {
-          position: "absolute",
-          gridArea: "auto",
-          zIndex: 2,
-          rotation: rots[i],
-          ...start[i],
+        const observer = new IntersectionObserver(([entry]) => {
+          visible = Boolean(entry?.isIntersecting);
+          if (!visible && raf) {
+            window.cancelAnimationFrame(raf);
+            raf = 0;
+          }
+          syncInteractive(tl.progress());
+          if (visible && pointerActive) {
+            scheduleFrame();
+          }
         });
+        observer.observe(stage);
+        document.addEventListener("visibilitychange", onVisibility);
+
+        const onPtr = (e: PointerEvent) => {
+          px = e.clientX;
+          py = e.clientY;
+          pointerActive = true;
+          pointerDirty = true;
+          scheduleFrame();
+        };
+        const onPtrLeave = () => {
+          pointerActive = false;
+          pointerDirty = true;
+          scheduleFrame();
+        };
+        window.addEventListener("pointermove", onPtr, { passive: true });
+        document.documentElement.addEventListener("pointerleave", onPtrLeave);
+
+        const onTap = (e: Event) => {
+          if (tl.progress() > 0.2) return;
+          const dragEl = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(".tile-drag");
+          if (!dragEl) return;
+          const tw = gsap.fromTo(
+            dragEl,
+            { scale: 0.96 },
+            {
+              scale: 1,
+              duration: 0.3,
+              ease: "back.out(2)",
+              overwrite: "auto",
+              onComplete: () => {
+                activeTweens.delete(tw);
+              },
+            },
+          );
+          activeTweens.add(tw);
+        };
+        tiles.forEach((t) => t.addEventListener("pointerdown", onTap));
+
+        const unregisterShot = registerShot("s2", () => {
+          const st = tl.scrollTrigger;
+          if (st) window.scrollTo(0, st.end);
+        });
+
+        return () => {
+          cancelled = true;
+          unregisterShot();
+          if (raf) window.cancelAnimationFrame(raf);
+          observer.disconnect();
+          document.removeEventListener("visibilitychange", onVisibility);
+          window.removeEventListener("pointermove", onPtr);
+          document.documentElement.removeEventListener("pointerleave", onPtrLeave);
+          tiles.forEach((t) => t.removeEventListener("pointerdown", onTap));
+          activeTweens.forEach((tw) => tw.kill());
+          activeTweens.clear();
+          drags.forEach((d) => d.kill());
+          drifts.forEach((d) => d.kill());
+          resetLogoEyes();
+          browser.style.removeProperty("--skin");
+          restoreChars();
+        };
       });
-      browser.style.setProperty("--skin", "0");
 
-      const tl = gsap.timeline({
-        defaults: { ease: "none" },
-        scrollTrigger: {
-          trigger: section,
-          start: "top top",
-          end: "+=140%",
-          pin: true,
-          scrub: true,
-          onUpdate: (self) => browser.style.setProperty("--skin", self.progress.toFixed(3)),
-        },
+      mm.add("(max-width: 767px) and (prefers-reduced-motion: no-preference)", () => {
+        const h1 = section.querySelector<HTMLElement>("h1");
+        const body = section.querySelector<HTMLElement>(".hero-body");
+        const ctas = section.querySelector<HTMLElement>(".hero-ctas");
+        const browser = section.querySelector<HTMLElement>(".browser");
+        const grid = section.querySelector<HTMLElement>(".browser-grid");
+        const tiles = ORDER.map((id) => section.querySelector<HTMLElement>(`.tile[data-id="${id}"]`)).filter(
+          (el): el is HTMLElement => el !== null,
+        );
+        if (!h1 || !body || !ctas || !browser || !grid || tiles.length !== ORDER.length) {
+          return;
+        }
+
+        const measureBoxes = () => {
+          const prevTransforms = tiles.map((el) => el.style.transform);
+          tiles.forEach((el) => {
+            el.style.transform = "none";
+          });
+          const g = grid.getBoundingClientRect();
+          const cs = window.getComputedStyle(grid);
+          const padLeft = parseFloat(cs.paddingLeft) || 0;
+          const padTop = parseFloat(cs.paddingTop) || 0;
+          const boxes = tiles.map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              left: r.left - g.left - padLeft,
+              top: r.top - g.top - padTop,
+              width: r.width,
+              height: r.height,
+            };
+          });
+          tiles.forEach((el, i) => {
+            el.style.transform = prevTransforms[i];
+          });
+          return boxes;
+        };
+
+        const start = measureBoxes();
+        const clusterH = browser.offsetHeight;
+        const headH = h1.getBoundingClientRect().height;
+        const endH = Math.max(360, Math.min(540, window.innerHeight - 96 - headH - 20));
+        browser.style.setProperty("--end-h", `${endH}px`);
+        browser.classList.add("phone");
+        const slots = measureBoxes();
+        browser.classList.remove("phone");
+
+        gsap.set(browser, { height: clusterH });
+        gsap.set([body, ctas], { overflow: "hidden" });
+        gsap.set(body, { height: body.offsetHeight });
+        gsap.set(ctas, { height: ctas.offsetHeight });
+        tiles.forEach((tile, i) => {
+          gsap.set(tile, {
+            position: "absolute",
+            gridArea: "auto",
+            zIndex: 2,
+            rotation: MOBILE_ROTS[i],
+            ...start[i],
+          });
+        });
+        browser.style.setProperty("--skin", "0");
+
+        let driftsPaused = false;
+        const drifts = tiles
+          .map((tile, i) => {
+            const driftEl = tile.querySelector<HTMLElement>(".drift");
+            if (!driftEl) return null;
+            return gsap.to(driftEl, {
+              y: i % 2 === 0 ? 5 : -5,
+              duration: 3.6 + (i % 3) * 0.4,
+              yoyo: true,
+              repeat: -1,
+              ease: "sine.inOut",
+            });
+          })
+          .filter((tw): tw is gsap.core.Tween => tw !== null);
+
+        const syncDrifts = (shouldPause: boolean) => {
+          if (shouldPause === driftsPaused) return;
+          driftsPaused = shouldPause;
+          drifts.forEach((d) => (driftsPaused ? d.pause() : d.resume()));
+        };
+
+        const tl = gsap.timeline({
+          defaults: { ease: "none" },
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "+=140%",
+            pin: true,
+            scrub: true,
+            onUpdate: (self) => {
+              browser.style.setProperty("--skin", self.progress.toFixed(3));
+              syncDrifts(self.progress > 0.04 || document.hidden);
+            },
+          },
+        });
+        tl.to(browser, { height: endH, duration: 1 }, 0);
+        tl.to(h1, { color: SCROLLED_H1_COLOR, duration: 1 }, 0);
+        tl.to([body, ctas], { autoAlpha: 0, height: 0, marginTop: 0, duration: 0.22 }, 0);
+        tiles.forEach((tile, i) => {
+          tl.to(tile, { ...slots[i], rotation: 0, duration: 1 }, 0);
+        });
+
+        const onVisibility = () => {
+          syncDrifts(tl.progress() > 0.04 || document.hidden);
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+
+        const activeTweens = new Set<gsap.core.Tween>();
+        const onTap = (e: Event) => {
+          const drag = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(".tile-drag");
+          if (!drag || tl.progress() > 0.2) return;
+          const tw = gsap.fromTo(
+            drag,
+            { scale: 0.96 },
+            {
+              scale: 1,
+              duration: 0.3,
+              ease: "back.out(2)",
+              overwrite: "auto",
+              onComplete: () => {
+                activeTweens.delete(tw);
+              },
+            },
+          );
+          activeTweens.add(tw);
+        };
+        tiles.forEach((t) => t.addEventListener("pointerdown", onTap));
+
+        const unregisterShot = registerShot("s2", () => {
+          const st = tl.scrollTrigger;
+          if (st) window.scrollTo(0, st.end);
+        });
+
+        return () => {
+          unregisterShot();
+          document.removeEventListener("visibilitychange", onVisibility);
+          tiles.forEach((t) => t.removeEventListener("pointerdown", onTap));
+          activeTweens.forEach((tw) => tw.kill());
+          activeTweens.clear();
+          drifts.forEach((d) => d.kill());
+          browser.style.removeProperty("--skin");
+          browser.style.removeProperty("--end-h");
+        };
       });
-      tl.to(browser, { height: endH, duration: 1 }, 0);
-      tl.to(h1, { color: "#B5BFC8", duration: 1 }, 0);
-      tl.to([body, ctas], { autoAlpha: 0, height: 0, marginTop: 0, duration: 0.22 }, 0);
-      tiles.forEach((tile, i) => {
-        tl.to(tile, { ...slots[i], rotation: 0, duration: 1 }, 0);
-      });
+    };
 
-      const drifts = tiles.map((tile, i) =>
-        gsap.to(tile.querySelector(".drift"), {
-          y: i % 2 === 0 ? 5 : -5,
-          duration: 3.6 + (i % 3) * 0.4,
-          yoyo: true,
-          repeat: -1,
-          ease: "sine.inOut",
-        }),
-      );
-      const onScroll = () => {
-        const moving = tl.progress() > 0.04;
-        drifts.forEach((d) => (moving ? d.pause() : d.resume()));
-      };
-      tl.eventCallback("onUpdate", onScroll);
+    build();
 
-      const onTap = (e: Event) => {
-        const drag = (e.currentTarget as HTMLElement).querySelector(".tile-drag");
-        if (!drag || tl.progress() > 0.2) return;
-        gsap.fromTo(drag, { scale: 0.96 }, { scale: 1, duration: 0.3, ease: "back.out(2)" });
-      };
-      tiles.forEach((t) => t.addEventListener("pointerdown", onTap));
+    const onResize = () => {
+      const nextWidth = window.innerWidth;
+      if (Math.abs(nextWidth - lastWidth) <= 1) return;
+      lastWidth = nextWidth;
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        build();
+        ScrollTrigger.refresh();
+      }, 150);
+    };
+    window.addEventListener("resize", onResize, { passive: true });
 
-      registerShot("s2", () => {
-        const st = tl.scrollTrigger;
-        if (st) window.scrollTo(0, st.end);
-      });
-
-      return () => {
-        tiles.forEach((t) => t.removeEventListener("pointerdown", onTap));
-        drifts.forEach((d) => d.kill());
-      };
-    });
-
-    return () => mm.revert();
+    return () => {
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener("resize", onResize);
+      mm?.revert();
+    };
   }, []);
 
   return (
     <section className="hero" id="beranda" ref={root}>
       <div className="stage">
         <div className="copy">
-          <h1>
-            <span className="desk-lines">
+          <h1 aria-label="Wujudkan website impian untuk bisnismu.">
+            <span className="desk-lines" aria-hidden="true">
               <span className="ln">Wujudkan website impian</span>
               <span className="ln">untuk bisnismu.</span>
             </span>
-            <span className="mob-lines">
+            <span className="mob-lines" aria-hidden="true">
               <span className="ln">Wujudkan website</span>
               <span className="ln">impian untuk</span>
               <span className="ln">bisnismu.</span>
@@ -456,8 +723,9 @@ export function Hero() {
             Pengerjaan 7–14 hari kerja.
           </p>
           <div className="hero-ctas">
-            <a className="btn btn-primary" href={WA} target="_blank" rel="noreferrer">
+            <a className="btn btn-primary" href={WA} target="_blank" rel="noopener noreferrer">
               Konsultasi Gratis
+              <span className="sr-only"> (buka di tab baru)</span>
             </a>
             <a className="btn btn-ghost" href="#portofolio">
               Lihat Portofolio

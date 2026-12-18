@@ -1,28 +1,28 @@
-const q = new URLSearchParams(location.search);
+const hasWindow = typeof window !== "undefined";
+const q = new URLSearchParams(hasWindow ? window.location.search : "");
+
+export function prefersReducedMotion(): boolean {
+  return hasWindow && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 export const shot = q.get("shot");
-export const skipIntro = q.has("nointro") || !!shot || q.has("reduce") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const skipIntro = q.has("nointro") || !!shot || q.has("reduce") || prefersReducedMotion();
 
 const shots = new Map<string, () => void>();
 
-export function registerShot(id: string, fn: () => void) {
+export function registerShot(id: string, fn: () => void): () => void {
   shots.set(id, fn);
+  return () => {
+    if (shots.get(id) === fn) {
+      shots.delete(id);
+    }
+  };
 }
 
-export function runShot() {
+export function runShot(): void {
   if (!shot) return;
   const fn = shots.get(shot);
   fn?.();
 }
 
-export function whatsappLink(message: string) {
-  return "https://wa.me/62881080664997?text=" + encodeURIComponent(message);
-}
-
-export const WA = whatsappLink("Halo Ewooth Studio, saya ingin konsultasi tentang website.");
-
-export function planWhatsApp(name: string, price: string) {
-  return whatsappLink(`Halo Ewooth Studio, saya tertarik dengan paket ${name} (${price}). Boleh konsultasi tentang kebutuhan website saya?`);
-}
-
-export const MAIL = "mailto:ewoothstudio@gmail.com";
+export { MAIL, planWhatsApp, WA, whatsappLink } from "./constants";
