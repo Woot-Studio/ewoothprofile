@@ -41,6 +41,7 @@ jobs:
       - name: Verify static assets
         run: |
           test -s dist/index.html
+          test -s dist/_headers
           test -s dist/404.html
           test -s dist/robots.txt
           test -s dist/sitemap.xml
