@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import { Logo } from "./Logo";
-import { gsap } from "../gsap-setup";
-import { skipIntro } from "../shots";
+import { gsap, ScrollTrigger } from "../gsap-setup";
 
 const LEFT = [
   { href: "#beranda", label: "Beranda" },
@@ -13,20 +12,25 @@ const RIGHT = [
   { href: "#kontak", label: "Kontak" },
 ];
 
-export function Header() {
+type Props = {
+  waiting?: boolean;
+};
+
+export function Header({ waiting = false }: Props) {
   const [open, setOpen] = useState(false);
   const [solid, setSolid] = useState(false);
   const [active, setActive] = useState("#beranda");
-  const [waiting, setWaiting] = useState(!skipIntro);
   const closeTimer = useRef<number | null>(null);
   const head = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const desktopMQ = useRef<MediaQueryList | null>(null);
+  const reduceMQ = useRef<MediaQueryList | null>(null);
+  const unlockScroll = useRef<(() => void) | null>(null);
+  const hoverOpenedAt = useRef(0);
 
   useEffect(() => {
-    const onDone = () => setWaiting(false);
-    if (!document.querySelector(".intro:not([hidden])")) onDone();
-    window.addEventListener("intro:done", onDone);
-    return () => window.removeEventListener("intro:done", onDone);
+    desktopMQ.current = window.matchMedia("(min-width: 768px)");
+    reduceMQ.current = window.matchMedia("(prefers-reduced-motion: reduce)");
   }, []);
 
   useEffect(() => {
@@ -41,7 +45,7 @@ export function Header() {
           .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
         if (hit?.target.id) setActive(`#${hit.target.id}`);
       },
-      { rootMargin: "-30% 0px -45% 0px", threshold: [0.1, 0.25, 0.5] },
+      { rootMargin: "-30% 0px -45% 0px", threshold: [0, 0.1, 0.25, 0.5] },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -59,7 +63,7 @@ export function Header() {
         if (y > 80 && !head.current?.contains(document.activeElement)) setOpen(false);
       } else {
         acc += -dy;
-        if (acc >= 24 && window.matchMedia("(min-width: 768px)").matches) {
+        if (acc >= 24 && desktopMQ.current?.matches) {
           setOpen(true);
           acc = 0;
         }
@@ -71,7 +75,7 @@ export function Header() {
   }, []);
 
   useEffect(() => {
-    if (!open || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!open || reduceMQ.current?.matches) return;
     const tag = head.current?.querySelector(".logo-tag");
     if (!tag) return;
     const tween = gsap.fromTo(
@@ -88,61 +92,169 @@ export function Header() {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (head.current?.contains(document.activeElement)) menuButton.current?.focus();
+        setOpen(false);
+        if (head.current?.contains(document.activeElement)) {
+          menuButton.current?.focus();
+        }
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (head.current && !head.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [open]);
 
-  useEffect(() => () => {
-    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
-  }, []);
+  useEffect(() => {
+    if (!open || waiting) return;
+    const mq = desktopMQ.current ?? window.matchMedia("(min-width: 768px)");
+    const main = document.querySelector<HTMLElement>("main");
+    const footer = document.querySelector<HTMLElement>("footer");
+    let locked = false;
+    let prevOverflow = "";
+
+    const release = () => {
+      if (!locked) return;
+      document.body.style.overflow = prevOverflow;
+      if (main) main.inert = false;
+      if (footer) footer.inert = false;
+      locked = false;
+    };
+
+    const applyLock = () => {
+      const shouldLock = !mq.matches;
+      if (shouldLock && !locked) {
+        prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        if (main) main.inert = true;
+        if (footer) footer.inert = true;
+        locked = true;
+      } else if (!shouldLock && locked) {
+        release();
+      }
+    };
+
+    unlockScroll.current = release;
+    applyLock();
+    mq.addEventListener("change", applyLock);
+    return () => {
+      mq.removeEventListener("change", applyLock);
+      release();
+      unlockScroll.current = null;
+    };
+  }, [open, waiting]);
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
 
   const armClose = () => {
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    cancelClose();
     closeTimer.current = window.setTimeout(() => {
       if (!head.current?.contains(document.activeElement)) setOpen(false);
     }, 600);
   };
-  const cancelClose = () => {
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+
+  const handleBlur = (e: FocusEvent<HTMLElement>) => {
+    if (!open) return;
+    const next = e.relatedTarget;
+    if (next instanceof Node && !e.currentTarget.contains(next)) {
+      cancelClose();
+      setOpen(false);
+    }
   };
 
-  const go = (href: string) => (e: MouseEvent) => {
+  const go = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button !== 0) return;
     const el = document.querySelector<HTMLElement>(href);
     if (!el) return;
     e.preventDefault();
+    cancelClose();
+    unlockScroll.current?.();
     setOpen(false);
     if (location.hash !== href) history.pushState(null, "", href);
-    el.tabIndex = -1;
+
+    let y = 0;
+    if (href === "#beranda") {
+      y = 0;
+    } else {
+      const pinned = ScrollTrigger.getAll().find(
+        (st) => Boolean(st.pin) && (st.trigger === el || st.pin === el),
+      );
+      if (pinned) {
+        y = pinned.start;
+      } else {
+        const spacer = el.closest<HTMLElement>(".pin-spacer");
+        const target = spacer ?? el;
+        y = target.getBoundingClientRect().top + window.scrollY;
+      }
+    }
+
+    const reduce = reduceMQ.current?.matches ?? false;
+    window.scrollTo({ top: Math.max(0, y), behavior: reduce ? "auto" : "smooth" });
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
     el.focus({ preventScroll: true });
-    const y = el.getBoundingClientRect().top + window.scrollY;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: y, behavior: reduce ? "instant" : "smooth" });
   };
 
   return (
     <header
       ref={head}
       className={`header${open ? " open" : ""}${solid ? " solid" : ""}`}
+      onBlur={handleBlur}
       onMouseLeave={() => {
-        if (window.matchMedia("(min-width: 768px)").matches) armClose();
+        if (desktopMQ.current?.matches) armClose();
       }}
     >
-      <div className="scrim" onClick={() => setOpen(false)} />
-      <div
+      <div className="scrim" aria-hidden="true" onClick={() => setOpen(false)} />
+      <nav
+        id="site-nav"
         className="nav-shell"
+        aria-label="Navigasi utama"
         onMouseEnter={() => {
-          if (window.matchMedia("(min-width: 768px)").matches) {
+          if (desktopMQ.current?.matches) {
             cancelClose();
+            if (!open) hoverOpenedAt.current = performance.now();
             setOpen(true);
           }
         }}
       >
-        <nav className="nav-left wing" aria-label="Utama" aria-hidden={!open} inert={!open}>
+        <div className="logo-slot">
+          <button
+            ref={menuButton}
+            type="button"
+            className={`logo-btn${waiting ? " waiting" : ""}`}
+            aria-controls="site-nav"
+            aria-label={open ? "Tutup menu navigasi Ewooth Studio" : "Buka menu navigasi Ewooth Studio"}
+            aria-expanded={open}
+            onClick={(e) => {
+              cancelClose();
+              if (e.detail > 0 && performance.now() - hoverOpenedAt.current < 350) {
+                return;
+              }
+              hoverOpenedAt.current = 0;
+              setOpen((v) => !v);
+            }}
+          >
+            <Logo size={40} decorative />
+          </button>
+        </div>
+        <div className="nav-left wing" aria-hidden={!open} inert={!open}>
           {LEFT.map((item, i) => (
             <a
               key={item.href}
@@ -155,20 +267,8 @@ export function Header() {
               {item.label}
             </a>
           ))}
-        </nav>
-        <div className="logo-slot">
-          <button
-            ref={menuButton}
-            type="button"
-            className={`logo-btn${waiting ? " waiting" : ""}`}
-            aria-label={open ? "Tutup menu Ewooth Studio" : "Buka menu Ewooth Studio"}
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-          >
-            <Logo size={40} />
-          </button>
         </div>
-        <nav className="nav-right wing" aria-label="Lanjutan" aria-hidden={!open} inert={!open}>
+        <div className="nav-right wing" aria-hidden={!open} inert={!open}>
           {RIGHT.map((item, i) => (
             <a
               key={item.href}
@@ -189,8 +289,8 @@ export function Header() {
           >
             Mulai
           </a>
-        </nav>
-      </div>
+        </div>
+      </nav>
     </header>
   );
 }

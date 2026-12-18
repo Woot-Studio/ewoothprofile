@@ -1,6 +1,6 @@
-import { useLayoutEffect } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { ScrollTrigger } from "./gsap-setup";
-import { runShot } from "./shots";
+import { prefersReducedMotion, runShot, skipIntro } from "./shots";
 import { Header } from "./components/Header";
 import { Intro } from "./components/Intro";
 import { Hero } from "./scenes/Hero";
@@ -10,34 +10,48 @@ import { Support } from "./scenes/Support";
 import { Services } from "./scenes/Services";
 import { Pricing } from "./scenes/Pricing";
 import { Work } from "./scenes/Work";
-import { Contact } from "./scenes/Contact";
+import { Contact, Footer } from "./scenes/Contact";
 
 export function App() {
+  const [introDone, setIntroDone] = useState(() => skipIntro || prefersReducedMotion());
+  const handleIntroDone = useCallback(() => setIntroDone(true), []);
+
   useLayoutEffect(() => {
     let disposed = false;
-    const go = () => {
+    let rafId = 0;
+
+    const flush = () => {
+      rafId = 0;
       if (disposed) return;
       ScrollTrigger.sort();
       ScrollTrigger.refresh();
       runShot();
     };
-    go();
-    document.fonts.ready.then(go);
-    window.addEventListener("load", go);
+
+    const schedule = () => {
+      if (disposed || rafId) return;
+      rafId = window.requestAnimationFrame(flush);
+    };
+
+    flush();
+    document.fonts?.ready.then(schedule);
+    window.addEventListener("load", schedule);
+
     return () => {
       disposed = true;
-      window.removeEventListener("load", go);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("load", schedule);
     };
   }, []);
 
   return (
     <>
-      <a className="skip" href="#beranda">
+      <a className="skip" href="#main-content">
         Langsung ke isi
       </a>
-      <Intro />
-      <Header />
-      <main>
+      {!introDone ? <Intro onDone={handleIntroDone} /> : null}
+      <Header waiting={!introDone} />
+      <main id="main-content" tabIndex={-1} inert={!introDone}>
         <Hero />
         <Devices />
         <Progress />
@@ -47,6 +61,7 @@ export function App() {
         <Work />
         <Contact />
       </main>
+      <Footer />
     </>
   );
 }
