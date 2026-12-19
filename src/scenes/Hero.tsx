@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MouseEvent } from "react";
 import { WA } from "../constants";
 import { scheduleGsapScene } from "../scheduleScene";
+import { scrollToSection } from "../scrollNav";
 
 const ORDER = ["nav", "hero", "price", "form", "lines", "mini", "wa"] as const;
 type TileId = (typeof ORDER)[number];
@@ -91,6 +92,12 @@ export function Hero() {
     };
   }, []);
 
+  const onPortfolioClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    void scrollToSection("#portofolio");
+  };
+
   return (
     <section className="hero" id="beranda" ref={root}>
       <div className="stage">
@@ -115,7 +122,7 @@ export function Hero() {
               Konsultasi Gratis
               <span className="sr-only"> (buka di tab baru)</span>
             </a>
-            <a className="btn btn-ghost" href="#portofolio">
+            <a className="btn btn-ghost" href="#portofolio" onClick={onPortfolioClick}>
               Lihat Portofolio
             </a>
           </div>

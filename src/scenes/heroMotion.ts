@@ -162,6 +162,8 @@ export function mountHeroMotion(section: HTMLElement, { gsap, ScrollTrigger }: G
       let pointerActive = false;
       let pointerDirty = false;
       let scrollDirty = false;
+      let hoveredIndex = -1;
+      let draggingIndex = -1;
 
       // Split heading into .ch spans lazily on first desktop hover (zero boot layout cost).
       let charsSplit = false;
@@ -301,8 +303,8 @@ export function mountHeroMotion(section: HTMLElement, { gsap, ScrollTrigger }: G
           const tileRects = pointerActive ? tiles.map((tile) => tile.getBoundingClientRect()) : [];
           for (let i = 0; i < tiles.length; i += 1) {
             const drag = drags[i];
-            if (drag?.isDragging) continue;
-            if (!pointerActive) {
+            if (drag?.isDragging || i === draggingIndex) continue;
+            if (!pointerActive || i === hoveredIndex) {
               if (quicks[i].repelled) {
                 quicks[i].x(0);
                 quicks[i].y(0);
@@ -405,13 +407,17 @@ export function mountHeroMotion(section: HTMLElement, { gsap, ScrollTrigger }: G
             if (cancelled) return;
             gsap.registerPlugin(Draggable);
             drags = tiles
-              .map((tile) => {
+              .map((tile, i) => {
                 const handle = tile.querySelector<HTMLElement>(".tile-drag");
                 if (!handle) return null;
                 const [d] = Draggable.create(handle, {
                   type: "x,y",
                   bounds: stage,
+                  onPress() {
+                    draggingIndex = i;
+                  },
                   onRelease() {
+                    if (draggingIndex === i) draggingIndex = -1;
                     const tw = gsap.to(handle, {
                       x: 0,
                       y: 0,
@@ -476,11 +482,31 @@ export function mountHeroMotion(section: HTMLElement, { gsap, ScrollTrigger }: G
       };
       const onPtrLeave = () => {
         pointerActive = false;
+        hoveredIndex = -1;
         pointerDirty = true;
         scheduleFrame();
       };
       window.addEventListener("pointermove", onPtr, { passive: true });
       document.documentElement.addEventListener("pointerleave", onPtrLeave);
+
+      const tileHoverCleanups = tiles.map((tile, i) => {
+        const onEnter = () => {
+          hoveredIndex = i;
+          scheduleFrame();
+        };
+        const onLeave = () => {
+          if (hoveredIndex === i) {
+            hoveredIndex = -1;
+            scheduleFrame();
+          }
+        };
+        tile.addEventListener("pointerenter", onEnter, { passive: true });
+        tile.addEventListener("pointerleave", onLeave, { passive: true });
+        return () => {
+          tile.removeEventListener("pointerenter", onEnter);
+          tile.removeEventListener("pointerleave", onLeave);
+        };
+      });
 
       const onTap = (e: Event) => {
         if (tl.progress() > 0.2) return;
@@ -518,6 +544,7 @@ export function mountHeroMotion(section: HTMLElement, { gsap, ScrollTrigger }: G
         document.removeEventListener("visibilitychange", onVisibility);
         window.removeEventListener("pointermove", onPtr);
         document.documentElement.removeEventListener("pointerleave", onPtrLeave);
+        tileHoverCleanups.forEach((fn) => fn());
         tiles.forEach((t) => t.removeEventListener("pointerdown", onTap));
         activeTweens.forEach((tw) => tw.kill());
         activeTweens.clear();
@@ -548,14 +575,11 @@ export function mountHeroMotion(section: HTMLElement, { gsap, ScrollTrigger }: G
           el.style.transform = "none";
         });
         const g = grid.getBoundingClientRect();
-        const cs = window.getComputedStyle(grid);
-        const padLeft = parseFloat(cs.paddingLeft) || 0;
-        const padTop = parseFloat(cs.paddingTop) || 0;
         const boxes = tiles.map((el) => {
           const r = el.getBoundingClientRect();
           return {
-            left: r.left - g.left - padLeft,
-            top: r.top - g.top - padTop,
+            left: r.left - g.left,
+            top: r.top - g.top,
             width: r.width,
             height: r.height,
           };

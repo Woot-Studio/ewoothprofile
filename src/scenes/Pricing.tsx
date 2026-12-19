@@ -37,23 +37,23 @@ export function Pricing() {
       const cards = [...section.querySelectorAll<HTMLElement>(".hanger")];
       const mm = gsap.matchMedia();
       mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-        type GsapTween = ReturnType<typeof gsap.to>;
-        const delayed: GsapTween[] = [];
-        const activeTweens = new Set<GsapTween>();
+        type GsapAnim = ReturnType<typeof gsap.to> | ReturnType<typeof gsap.timeline>;
+        const delayed: ReturnType<typeof gsap.delayedCall>[] = [];
+        const activeAnims = new Set<GsapAnim>();
 
-        const track = (tween: GsapTween) => {
-          activeTweens.add(tween);
-          tween.eventCallback("onComplete", () => activeTweens.delete(tween));
-          return tween;
+        const track = <T extends GsapAnim>(anim: T): T => {
+          activeAnims.add(anim);
+          anim.eventCallback("onComplete", () => activeAnims.delete(anim));
+          return anim;
         };
 
         const shake = (card: HTMLElement) => {
           track(
-            gsap.fromTo(
-              card,
-              { rotation: -1.8 },
-              { rotation: 0, duration: 0.38, ease: "power2.out", overwrite: "auto", transformOrigin: "top center" },
-            ),
+            gsap
+              .timeline({ defaults: { overwrite: "auto", transformOrigin: "top center" } })
+              .to(card, { rotation: -1.35, duration: 0.14, ease: "power1.out" })
+              .to(card, { rotation: 0.55, duration: 0.18, ease: "sine.inOut" })
+              .to(card, { rotation: 0, duration: 0.34, ease: "elastic.out(1, 0.55)" }),
           );
         };
 
@@ -71,7 +71,7 @@ export function Pricing() {
 
         const enter = (card: HTMLElement) => () => shake(card);
         const leave = (card: HTMLElement) => () => {
-          track(gsap.to(card, { rotation: 0, y: 0, duration: 0.2, ease: "power2.out", overwrite: "auto" }));
+          track(gsap.to(card, { rotation: 0, y: 0, duration: 0.22, ease: "power2.out", overwrite: "auto" }));
         };
         const offs = cards.map((card) => {
           const on = enter(card);
@@ -93,8 +93,8 @@ export function Pricing() {
           unregister?.();
           st.kill();
           delayed.forEach((dc) => dc.kill());
-          activeTweens.forEach((t) => t.kill());
-          activeTweens.clear();
+          activeAnims.forEach((t) => t.kill());
+          activeAnims.clear();
           offs.forEach((fn) => fn());
         };
       });

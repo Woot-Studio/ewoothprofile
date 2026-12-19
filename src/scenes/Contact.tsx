@@ -17,8 +17,9 @@ export function Contact() {
         const bits = section.querySelectorAll<HTMLElement>(".rise");
         const wa = section.querySelector<HTMLElement>(".cta-wa");
         type GsapTween = ReturnType<typeof gsap.fromTo>;
+        type GsapTimeline = ReturnType<typeof gsap.timeline>;
         let elasticTween: GsapTween | null = null;
-        let swingTween: GsapTween | null = null;
+        let swingTl: GsapTimeline | null = null;
 
         const tl = gsap.timeline({
           paused: true,
@@ -44,16 +45,19 @@ export function Contact() {
         }, 0.85);
 
         const swing = () => {
+          if (swingTl?.isActive()) return;
           const tag = section.querySelector(".logo-tag");
           if (!tag) return;
-          swingTween?.kill();
-          swingTween = gsap.fromTo(
-            tag,
-            { rotation: -12, svgOrigin: "166 275" },
-            { rotation: 0, duration: 0.5, ease: "back.out(1.7)", svgOrigin: "166 275" },
-          );
+          elasticTween?.kill();
+          swingTl?.kill();
+          swingTl = gsap
+            .timeline({ defaults: { svgOrigin: "166 275" } })
+            .to(tag, { rotation: -12, duration: 0.14, ease: "power2.out" })
+            .to(tag, { rotation: 5, duration: 0.18, ease: "sine.inOut" })
+            .to(tag, { rotation: 0, duration: 0.38, ease: "elastic.out(1, 0.5)" });
         };
         wa?.addEventListener("pointerenter", swing);
+        logo?.addEventListener("pointerenter", swing);
 
         const unregister = registerShot("s9", () => {
           tl.progress(1).pause();
@@ -63,8 +67,9 @@ export function Contact() {
         return () => {
           unregister?.();
           wa?.removeEventListener("pointerenter", swing);
+          logo?.removeEventListener("pointerenter", swing);
           elasticTween?.kill();
-          swingTween?.kill();
+          swingTl?.kill();
         };
       });
 

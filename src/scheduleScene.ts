@@ -1,5 +1,5 @@
 import { getLoadedScrollTrigger, loadGsap, type GsapBundle } from "./gsap-loader";
-import { runShot, shot } from "./shots";
+import { prefersReducedMotion, runShot, shot } from "./shots";
 
 type Teardown = (() => void) | void;
 type SetupResult = Teardown | Promise<Teardown>;
@@ -44,7 +44,9 @@ export function getViewportWidth(): number {
 }
 
 const queue: Entry[] = [];
+const readyWaiters = new Set<() => void>();
 let loadedBundle: GsapBundle | null = null;
+let initialDrainDone = false;
 let introFinished = false;
 let manualTriggered = false;
 let mobileListenersAttached = false;
@@ -64,6 +66,15 @@ let refreshPending = false;
 
 function isMobileViewport(): boolean {
   return cachedViewportWidth < 768;
+}
+
+function resolveReadyWaiters(): void {
+  if (readyWaiters.size === 0) return;
+  const waiters = [...readyWaiters];
+  readyWaiters.clear();
+  for (const fn of waiters) {
+    fn();
+  }
 }
 
 function captureMobileScrollAnchor(): void {
@@ -151,6 +162,10 @@ function flushRefreshNow(): void {
   ScrollTrigger.refresh();
   restoreMobileScrollAnchor();
   runShot();
+  if (queue.length === 0 && !running && !loadingGsap) {
+    initialDrainDone = true;
+    resolveReadyWaiters();
+  }
 }
 
 function scheduleRefreshDrain(): void {
@@ -185,7 +200,7 @@ export function requestRefresh(): void {
 
 function scheduleDrainSlice(): void {
   if (drainRafId || drainTimerId || !loadedBundle) return;
-  if (isMobileViewport()) {
+  if (isMobileViewport() || readyWaiters.size > 0) {
     drainTimerId = window.setTimeout(() => {
       drainTimerId = 0;
       drainOne();
@@ -215,7 +230,7 @@ function finishEntryDrain(): void {
     }
   } else {
     refreshPending = true;
-    if (shot) {
+    if (shot || readyWaiters.size > 0) {
       flushRefreshNow();
     } else {
       scheduleRefreshDrain();
@@ -233,8 +248,11 @@ function drainOne(): void {
   const entry = queue.shift();
   if (!entry) {
     if (refreshPending) {
-      if (shot) flushRefreshNow();
+      if (shot || readyWaiters.size > 0) flushRefreshNow();
       else scheduleRefreshDrain();
+    } else if (!loadingGsap) {
+      initialDrainDone = true;
+      resolveReadyWaiters();
     }
     return;
   }
@@ -289,7 +307,13 @@ function beginGsapLoad(): void {
       loadedBundle = bundle;
       loadingGsap = false;
       if (queue.length === 0) {
-        if (refreshPending) scheduleRefreshDrain();
+        if (refreshPending) {
+          if (readyWaiters.size > 0) flushRefreshNow();
+          else scheduleRefreshDrain();
+        } else {
+          initialDrainDone = true;
+          resolveReadyWaiters();
+        }
         return;
       }
       if (shot) {
@@ -300,6 +324,7 @@ function beginGsapLoad(): void {
     })
     .catch(() => {
       loadingGsap = false;
+      resolveReadyWaiters();
     });
 }
 
@@ -353,6 +378,34 @@ export function triggerGsapNow(): void {
   if (queue.length > 0 || !loadedBundle) {
     beginGsapLoad();
   }
+}
+
+export function whenGsapReady(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (prefersReducedMotion()) return Promise.resolve();
+  if (initialDrainDone && queue.length === 0 && !running && !loadingGsap && !refreshPending) {
+    return Promise.resolve();
+  }
+
+  triggerGsapNow();
+
+  if (loadedBundle && queue.length === 0 && !running && !loadingGsap) {
+    if (refreshPending) flushRefreshNow();
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallbackTimer);
+      readyWaiters.delete(done);
+      resolve();
+    };
+    const fallbackTimer = window.setTimeout(done, 2500);
+    readyWaiters.add(done);
+  });
 }
 
 export function scheduleGsapScene(

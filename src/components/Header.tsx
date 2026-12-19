@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import { Logo } from "./Logo";
-import { getLoadedScrollTrigger } from "../gsap-loader";
-import { triggerGsapNow } from "../scheduleScene";
+import { scrollToSection } from "../scrollNav";
 
 const LEFT = [
   { href: "#beranda", label: "Beranda" },
@@ -214,37 +213,13 @@ export function Header({ waiting = false }: Props) {
 
   const go = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button !== 0) return;
-    const el = document.querySelector<HTMLElement>(href);
-    if (!el) return;
+    if (!document.querySelector(href)) return;
     e.preventDefault();
-    triggerGsapNow();
     cancelClose();
     unlockScroll.current?.();
     suppressHoverUntilLeave.current = true;
     setMenuOpen(false);
-    if (location.hash !== href) history.pushState(null, "", href);
-
-    let y = 0;
-    if (href === "#beranda") {
-      y = 0;
-    } else {
-      const ST = getLoadedScrollTrigger();
-      const pinned = ST?.getAll().find(
-        (st) => Boolean(st.pin) && (st.trigger === el || st.pin === el),
-      );
-      if (pinned) {
-        y = pinned.start;
-      } else {
-        const spacer = el.closest<HTMLElement>(".pin-spacer");
-        const target = spacer ?? el;
-        y = target.getBoundingClientRect().top + window.scrollY;
-      }
-    }
-
-    const reduce = reduceMQ.current?.matches ?? false;
-    window.scrollTo({ top: Math.max(0, y), behavior: reduce ? "auto" : "smooth" });
-    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
-    el.focus({ preventScroll: true });
+    void scrollToSection(href, { focusTarget: true });
   };
 
   return (
