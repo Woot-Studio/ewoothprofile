@@ -1,132 +1,223 @@
-import { useLayoutEffect, useRef } from "react";
-import { gsap } from "../gsap-setup";
+import { useEffect, useRef, useState } from "react";
 import { Logo } from "./Logo";
-import { skipIntro } from "../shots";
+import { getViewportWidth } from "../scheduleScene";
+import { prefersReducedMotion, skipIntro } from "../shots";
 
-export function Intro() {
+type Props = {
+  onDone: () => void;
+};
+
+type Placement = {
+  x: number;
+  y: number;
+  scale: number;
+};
+
+function readIntroSeen(): boolean {
+  try {
+    return window.sessionStorage.getItem("ewooth-intro") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markIntroSeen(): void {
+  try {
+    window.sessionStorage.setItem("ewooth-intro", "1");
+  } catch {
+    // Intro must complete even when storage is blocked.
+  }
+}
+
+function easeInOutQuad(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
+}
+
+export function Intro({ onDone }: Props) {
   const root = useRef<HTMLDivElement>(null);
+  const [logoSize] = useState(() => (getViewportWidth() < 768 ? 150 : 220));
+  const [revisited] = useState(readIntroSeen);
+  const [logoLight, setLogoLight] = useState(true);
 
-  useLayoutEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  useEffect(() => {
     const el = root.current;
     if (!el) return;
-    if (skipIntro || reduce) {
-      el.remove();
-      window.dispatchEvent(new Event("intro:done"));
+
+    if (skipIntro || prefersReducedMotion()) {
+      onDone();
       return;
     }
 
-    const shade = el.querySelector(".intro-shade") as HTMLElement;
-    const logo = el.querySelector(".intro-logo") as HTMLElement;
-    const count = el.querySelector(".load-count") as HTMLElement;
-    const bar = el.querySelector(".progress-fill") as HTMLElement;
-    const tag = el.querySelector(".logo-tag");
-    const headerBtn = () => document.querySelector(".logo-btn") as HTMLElement | null;
-    const revisited = sessionStorage.getItem("ewooth-intro") === "1";
-
-    const place = () => {
-      const btn = headerBtn();
-      const lr = logo.getBoundingClientRect();
-      const br = btn?.getBoundingClientRect();
-      if (!br) return { x: 0, y: -window.innerHeight * 0.36, scale: 40 / 220, cy: 40 };
-      const x = br.left + br.width / 2 - (lr.left + lr.width / 2);
-      const y = br.top + br.height / 2 - (lr.top + lr.height / 2);
-      const scale = br.width / lr.width;
-      return { x, y, scale, cy: br.top + br.height / 2 };
-    };
-
-    const tl = gsap.timeline({
-      onComplete: () => {
-        sessionStorage.setItem("ewooth-intro", "1");
-        document.querySelector(".logo-btn")?.classList.remove("waiting");
-        el.remove();
-        window.dispatchEvent(new Event("intro:done"));
-      },
-    });
-
-    if (tag) gsap.set(tag, { svgOrigin: "166 275" });
-    const swing =
-      tag && !revisited
-        ? gsap.to(tag, {
-            rotation: 14,
-            yoyo: true,
-            repeat: -1,
-            duration: 0.7,
-            ease: "sine.inOut",
-            svgOrigin: "166 275",
-          })
-        : null;
-
-    const counter = { n: 0 };
-    if (!revisited) {
-      tl.to(
-        counter,
-        {
-          n: 100,
-          duration: 1.35,
-          ease: "power1.inOut",
-          onUpdate: () => {
-            count.textContent = String(Math.round(counter.n)).padStart(3, "0");
-            bar.style.transform = `scaleX(${counter.n / 100})`;
-          },
-        },
-        0,
-      );
-    } else {
-      count.parentElement?.setAttribute("hidden", "");
+    const shade = el.querySelector<HTMLElement>(".intro-shade");
+    const logo = el.querySelector<HTMLElement>(".intro-logo");
+    const count = el.querySelector<HTMLElement>(".load-count");
+    const bar = el.querySelector<HTMLElement>(".progress-fill");
+    const meter = el.querySelector<HTMLElement>(".intro-meter");
+    const tag = el.querySelector<SVGGElement>(".logo-tag");
+    if (!shade || !logo || !count || !bar) {
+      onDone();
+      return;
     }
 
-    const morphAt = revisited ? 0.05 : 1.45;
-    tl.add(() => swing?.kill(), morphAt);
-    if (tag) tl.to(tag, { rotation: 0, duration: 0.3, ease: "back.out(2)", svgOrigin: "166 275" }, morphAt);
-    tl.to(el.querySelector(".intro-meter"), { autoAlpha: 0, duration: 0.15 }, morphAt);
+    let cancelled = false;
+    let rafId = 0;
+    const timers: number[] = [];
+    const animations: Animation[] = [];
 
-    tl.to(
-      logo,
-      {
-        x: () => place().x,
-        y: () => place().y,
-        scale: () => place().scale,
-        duration: revisited ? 0.4 : 0.7,
-        ease: "expo.inOut",
-      },
-      morphAt + 0.12,
-    );
-    tl.to(
-      shade,
-      {
-        clipPath: () => `circle(0px at 50% ${place().cy}px)`,
-        duration: revisited ? 0.4 : 0.7,
-        ease: "expo.inOut",
-      },
-      morphAt + 0.12,
-    );
-    tl.call(
-        () => logo.querySelector(".logo")?.classList.remove("light"),
-        undefined,
-        morphAt + (revisited ? 0.4 : 0.68),
+    const scheduleTimer = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        if (!cancelled) fn();
+      }, ms);
+      timers.push(id);
+      return id;
+    };
+
+    const runAnim = (
+      target: Element | null,
+      keyframes: Keyframe[],
+      options: KeyframeAnimationOptions,
+    ): Animation | null => {
+      if (!target || typeof target.animate !== "function") return null;
+      const anim = target.animate(keyframes, options);
+      animations.push(anim);
+      return anim;
+    };
+
+    const measurePlacement = (): Placement => {
+      const btn = document.querySelector<HTMLElement>(".logo-btn");
+      const lr = logo.getBoundingClientRect();
+      const br = btn?.getBoundingClientRect();
+      if (!br || lr.width <= 0) {
+        return { x: 0, y: -window.innerHeight * 0.36, scale: 40 / logoSize };
+      }
+      return {
+        x: br.left + br.width / 2 - (lr.left + lr.width / 2),
+        y: br.top + br.height / 2 - (lr.top + lr.height / 2),
+        scale: br.width / lr.width,
+      };
+    };
+
+    const finish = () => {
+      if (cancelled) return;
+      markIntroSeen();
+      onDone();
+    };
+
+    const startMorph = () => {
+      if (cancelled) return;
+      const morphDur = revisited ? 320 : 360;
+      const place = measurePlacement();
+
+      if (tag) {
+        tag.style.animation = "none";
+        runAnim(
+          tag,
+          [{ transform: "rotate(10deg)" }, { transform: "rotate(0deg)" }],
+          { duration: 200, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "forwards" },
+        );
+      }
+
+      if (meter && !revisited) {
+        runAnim(meter, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: "forwards" });
+      }
+
+      const logoAnim = runAnim(
+        logo,
+        [
+          { transform: "translate(-50%, -50%) translate3d(0px, 0px, 0) scale(1)" },
+          {
+            transform: `translate(-50%, -50%) translate3d(${place.x.toFixed(1)}px, ${place.y.toFixed(1)}px, 0) scale(${place.scale.toFixed(4)})`,
+          },
+        ],
+        {
+          duration: morphDur,
+          easing: "cubic-bezier(0.87, 0, 0.13, 1)",
+          fill: "forwards",
+        },
       );
 
-    const lines = document.querySelectorAll("#beranda .ln");
-    tl.from(
-      lines,
-      { y: 40, autoAlpha: 0, stagger: 0.08, duration: 0.6, ease: "power3.out" },
-      morphAt + 0.55,
-    );
+      runAnim(shade, [{ opacity: 1 }, { opacity: 0 }], {
+        duration: morphDur,
+        easing: "cubic-bezier(0.45, 0, 0.55, 1)",
+        fill: "forwards",
+      });
+
+      scheduleTimer(() => setLogoLight(false), Math.round(morphDur * 0.82));
+
+      // Crisp GPU headline reveal strictly for the active breakpoint's h1 lines.
+      const isDesktop = window.matchMedia("(min-width: 768px)").matches;
+      const lineSelector = isDesktop ? "#beranda h1 .desk-lines .ln" : "#beranda h1 .mob-lines .ln";
+      const lines = document.querySelectorAll<HTMLElement>(lineSelector);
+      lines.forEach((line, i) => {
+        runAnim(
+          line,
+          [
+            { opacity: 0, transform: "translate3d(0, 24px, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          ],
+          {
+            duration: 340,
+            delay: 60 + i * 50,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "backwards",
+          },
+        );
+      });
+
+      if (logoAnim) {
+        void logoAnim.finished.then(finish, () => {});
+      } else {
+        scheduleTimer(finish, morphDur);
+      }
+    };
+
+    if (revisited) {
+      if (tag) tag.style.animation = "none";
+      scheduleTimer(startMorph, 40);
+    } else {
+      const countDur = 450;
+      const startTime = performance.now();
+      let lastInt = -1;
+
+      const step = (now: number) => {
+        if (cancelled) return;
+        const raw = Math.min(1, (now - startTime) / countDur);
+        const eased = easeInOutQuad(raw);
+        const v = Math.round(eased * 100);
+        if (v !== lastInt) {
+          lastInt = v;
+          count.textContent = String(v).padStart(3, "0");
+        }
+        bar.style.transform = `scaleX(${eased.toFixed(4)})`;
+
+        if (raw < 1) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          rafId = 0;
+          scheduleTimer(startMorph, 40);
+        }
+      };
+
+      rafId = window.requestAnimationFrame(step);
+    }
 
     return () => {
-      tl.kill();
-      swing?.kill();
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      timers.forEach((id) => window.clearTimeout(id));
+      animations.forEach((anim) => anim.cancel());
+      if (tag) tag.style.animation = "";
+      bar.style.transform = "";
     };
-  }, []);
+  }, [logoSize, onDone, revisited]);
 
   return (
-    <div className="intro" ref={root}>
+    <div className="intro" ref={root} aria-hidden="true">
       <div className="intro-shade" />
-      <div className="intro-logo light-wrap">
-        <Logo size={window.innerWidth < 768 ? 150 : 220} light />
+      <div className="intro-logo">
+        <Logo size={logoSize} light={logoLight} decorative />
       </div>
-      <div className="intro-meter">
+      <div className="intro-meter" hidden={revisited}>
         <div className="load-count">000</div>
         <div className="progress-track-mini">
           <div className="progress-fill" />

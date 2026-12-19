@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { gsap, ScrollTrigger } from "../gsap-setup";
-import { registerShot, WA } from "../shots";
+import { scheduleGsapScene } from "../scheduleScene";
+import { registerShot, planWhatsApp } from "../shots";
 
 const PLANS = [
   {
@@ -33,46 +33,73 @@ export function Pricing() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    const cards = [...section.querySelectorAll<HTMLElement>(".hanger")];
-    const mm = gsap.matchMedia();
-    mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-      const shake = (card: HTMLElement) => {
-        gsap.fromTo(
-          card,
-          { rotation: -1.8 },
-          { rotation: 0, duration: 0.38, ease: "power2.out", overwrite: "auto", transformOrigin: "top center" },
-        );
-      };
-      const st = ScrollTrigger.create({
-        trigger: section,
-        start: "top 70%",
-        once: true,
-        onEnter: () => cards.forEach((card, i) => gsap.delayedCall(i * 0.07, () => shake(card))),
-      });
-      const enter = (card: HTMLElement) => () => shake(card);
-      const leave = (card: HTMLElement) => () => {
-        gsap.to(card, { rotation: 0, y: 0, duration: 0.2, ease: "power2.out", overwrite: "auto" });
-      };
-      const offs = cards.map((card) => {
-        const on = enter(card);
-        const off = leave(card);
-        card.addEventListener("pointerenter", on);
-        card.addEventListener("pointerleave", off);
+    return scheduleGsapScene(5, ({ gsap, ScrollTrigger }) => {
+      const cards = [...section.querySelectorAll<HTMLElement>(".hanger")];
+      const mm = gsap.matchMedia();
+      mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
+        type GsapAnim = ReturnType<typeof gsap.to> | ReturnType<typeof gsap.timeline>;
+        const delayed: ReturnType<typeof gsap.delayedCall>[] = [];
+        const activeAnims = new Set<GsapAnim>();
+
+        const track = <T extends GsapAnim>(anim: T): T => {
+          activeAnims.add(anim);
+          anim.eventCallback("onComplete", () => activeAnims.delete(anim));
+          return anim;
+        };
+
+        const shake = (card: HTMLElement) => {
+          track(
+            gsap
+              .timeline({ defaults: { overwrite: "auto", transformOrigin: "top center" } })
+              .to(card, { rotation: -1.35, duration: 0.14, ease: "power1.out" })
+              .to(card, { rotation: 0.55, duration: 0.18, ease: "sine.inOut" })
+              .to(card, { rotation: 0, duration: 0.34, ease: "elastic.out(1, 0.55)" }),
+          );
+        };
+
+        const st = ScrollTrigger.create({
+          trigger: section,
+          start: "top 70%",
+          once: true,
+          refreshPriority: 2,
+          onEnter: () => {
+            cards.forEach((card, i) => {
+              delayed.push(gsap.delayedCall(i * 0.07, () => shake(card)));
+            });
+          },
+        });
+
+        const enter = (card: HTMLElement) => () => shake(card);
+        const leave = (card: HTMLElement) => () => {
+          track(gsap.to(card, { rotation: 0, y: 0, duration: 0.22, ease: "power2.out", overwrite: "auto" }));
+        };
+        const offs = cards.map((card) => {
+          const on = enter(card);
+          const off = leave(card);
+          card.addEventListener("pointerenter", on);
+          card.addEventListener("pointerleave", off);
+          return () => {
+            card.removeEventListener("pointerenter", on);
+            card.removeEventListener("pointerleave", off);
+          };
+        });
+
+        const unregister = registerShot("s7", () => {
+          gsap.set(cards, { rotation: 0, y: 0 });
+          window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY - 10);
+        });
+
         return () => {
-          card.removeEventListener("pointerenter", on);
-          card.removeEventListener("pointerleave", off);
+          unregister?.();
+          st.kill();
+          delayed.forEach((dc) => dc.kill());
+          activeAnims.forEach((t) => t.kill());
+          activeAnims.clear();
+          offs.forEach((fn) => fn());
         };
       });
-      registerShot("s7", () => {
-        gsap.set(cards, { rotation: 0, y: 0 });
-        window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY - 10);
-      });
-      return () => {
-        st.kill();
-        offs.forEach((fn) => fn());
-      };
+      return () => mm.revert();
     });
-    return () => mm.revert();
   }, []);
 
   return (
@@ -90,7 +117,7 @@ export function Pricing() {
         <div className="price-row">
           {PLANS.map((plan) => (
             <article className={`hanger${plan.popular ? " popular" : ""}`} key={plan.id}>
-              <span className="ring" />
+              <span className="ring" aria-hidden="true" />
               <div className="pcard">
                 {plan.popular ? <span className="badge">Paling diminati</span> : null}
                 <h3>{plan.name}</h3>
@@ -100,8 +127,14 @@ export function Pricing() {
                     <li key={f}>{f}</li>
                   ))}
                 </ul>
-                <a className={`btn btn-plan${plan.popular ? "" : " btn-primary"}`} href={WA} target="_blank" rel="noreferrer">
+                <a
+                  className={`btn btn-plan${plan.popular ? "" : " btn-primary"}`}
+                  href={planWhatsApp(plan.name, plan.price)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   {plan.cta}
+                  <span className="sr-only"> (buka di tab baru)</span>
                 </a>
               </div>
             </article>

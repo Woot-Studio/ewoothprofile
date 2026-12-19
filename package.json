@@ -2,11 +2,18 @@
   "name": "ewooth-story",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 4317",
+    "dev": "vite --host 127.0.0.1 --port 4317",
+    "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4317",
-    "deploy": "npm run build && wrangler deploy"
+    "preview": "vite preview --host 127.0.0.1 --port 4317",
+    "test:e2e": "playwright test",
+    "test": "npm run typecheck && npm run build && npm run test:e2e",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:check": "npm run build && wrangler deploy --dry-run"
   },
   "dependencies": {
     "gsap": "^3.13.0",
@@ -14,10 +21,13 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.5.0",
     "typescript": "^5.8.0",
-    "vite": "^6.3.0"
+    "vite": "^6.3.0",
+    "wrangler": "^4.176.0"
   }
 }

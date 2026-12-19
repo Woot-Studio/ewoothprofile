@@ -1,0 +1,80 @@
+name: Verify landing page
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check and production build
+        run: npm run build
+
+      - name: Validate Cloudflare Workers deployment config
+        run: npx wrangler deploy --dry-run
+
+      - name: Audit dependencies (high+)
+        run: npm audit --audit-level=high
+
+      - name: Verify static assets
+        run: |
+          test -s dist/index.html
+          test -s dist/_headers
+          test -s dist/404.html
+          test -s dist/robots.txt
+          test -s dist/sitemap.xml
+          test -s dist/favicon.png
+          test -s dist/favicon-32.png
+          test -s dist/work/ewooth.jpg
+          test -s dist/work/ewooth.webp
+          test -s dist/work/ewooth-800.webp
+          test -s dist/work/pull.jpg
+          test -s dist/work/pull.webp
+          test -s dist/work/pull-800.webp
+          test -s dist/work/cocopra.jpg
+          test -s dist/work/cocopra.webp
+          test -s dist/work/cocopra-800.webp
+          ! test -e dist/porto
+          grep -q 'https://ewoot.my.id/' dist/sitemap.xml
+          grep -q 'rel="canonical"' dist/index.html
+          grep -q 'property="og:image"' dist/index.html
+          grep -q 'application/ld+json' dist/index.html
+          grep -q '<style>' dist/index.html
+          ! grep -q 'rel="stylesheet"' dist/index.html
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E and accessibility checks
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore

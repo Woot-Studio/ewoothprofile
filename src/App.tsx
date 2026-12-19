@@ -1,6 +1,6 @@
-import { useLayoutEffect } from "react";
-import { ScrollTrigger } from "./gsap-setup";
-import { runShot } from "./shots";
+import { useCallback, useEffect, useState } from "react";
+import { notifyIntroDone, requestRefresh } from "./scheduleScene";
+import { prefersReducedMotion, shot, skipIntro } from "./shots";
 import { Header } from "./components/Header";
 import { Intro } from "./components/Intro";
 import { Hero } from "./scenes/Hero";
@@ -10,29 +10,45 @@ import { Support } from "./scenes/Support";
 import { Services } from "./scenes/Services";
 import { Pricing } from "./scenes/Pricing";
 import { Work } from "./scenes/Work";
-import { Contact } from "./scenes/Contact";
+import { Contact, Footer } from "./scenes/Contact";
 
 export function App() {
-  useLayoutEffect(() => {
-    const go = () => {
-      ScrollTrigger.sort();
-      ScrollTrigger.refresh();
-      runShot();
+  const [introDone, setIntroDone] = useState(() => skipIntro || prefersReducedMotion());
+  const handleIntroDone = useCallback(() => setIntroDone(true), []);
+
+  useEffect(() => {
+    if (introDone) {
+      notifyIntroDone();
+    }
+  }, [introDone]);
+
+  useEffect(() => {
+    let disposed = false;
+    const onReady = () => {
+      if (disposed) return;
+      requestRefresh();
     };
-    go();
-    document.fonts.ready.then(go);
-    window.addEventListener("load", go);
-    return () => window.removeEventListener("load", go);
+
+    if (shot) {
+      requestRefresh();
+    }
+    document.fonts?.ready.then(onReady);
+    window.addEventListener("load", onReady, { once: true });
+
+    return () => {
+      disposed = true;
+      window.removeEventListener("load", onReady);
+    };
   }, []);
 
   return (
     <>
-      <a className="skip" href="#beranda">
+      <a className="skip" href="#main-content" inert={!introDone}>
         Langsung ke isi
       </a>
-      <Intro />
-      <Header />
-      <main>
+      {!introDone ? <Intro onDone={handleIntroDone} /> : null}
+      <Header waiting={!introDone} />
+      <main id="main-content" tabIndex={-1} inert={!introDone}>
         <Hero />
         <Devices />
         <Progress />
@@ -42,6 +58,7 @@ export function App() {
         <Work />
         <Contact />
       </main>
+      <Footer inert={!introDone} />
     </>
   );
 }

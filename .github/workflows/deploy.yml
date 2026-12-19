@@ -1,15 +1,22 @@
-name: Deploy
+# Production deployment is automated via Cloudflare Workers Static Assets
+# (`wrangler.jsonc` / Cloudflare Workers Builds).
+#
+# This workflow is kept strictly for optional manual GitHub Pages fallback
+# (`workflow_dispatch` only) so pushes to `main` do not trigger conflicting
+# GitHub Pages deployments.
+name: Deploy (Manual GitHub Pages Fallback)
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+    inputs:
+      base_path:
+        description: "Vite base path (e.g. /ewoothprofile/ for project Pages or / for custom domain)"
+        required: false
+        default: "/ewoothprofile/"
+        type: string
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -18,34 +25,43 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: ".nvmrc"
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
       - name: Build
+        env:
+          VITE_BASE: ${{ inputs.base_path || '/ewoothprofile/' }}
         run: npm run build
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
