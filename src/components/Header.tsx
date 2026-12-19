@@ -5,12 +5,13 @@ import { scrollToSection } from "../scrollNav";
 const LEFT = [
   { href: "#beranda", label: "Beranda" },
   { href: "#layanan", label: "Layanan" },
-  { href: "#portofolio", label: "Portofolio" },
+  { href: "#harga", label: "Harga" },
 ];
 const RIGHT = [
-  { href: "#harga", label: "Harga" },
+  { href: "#portofolio", label: "Portofolio" },
   { href: "#kontak", label: "Kontak" },
 ];
+const SECTION_IDS = ["beranda", "layanan", "harga", "portofolio", "kontak"] as const;
 
 type Props = {
   waiting?: boolean;
@@ -21,6 +22,8 @@ export function Header({ waiting = false }: Props) {
   const [solid, setSolid] = useState(false);
   const [active, setActive] = useState("#beranda");
   const openRef = useRef(false);
+  const solidRef = useRef(false);
+  const activeRef = useRef("#beranda");
   const closeTimer = useRef<number | null>(null);
   const head = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -42,37 +45,69 @@ export function Header({ waiting = false }: Props) {
   }, []);
 
   useEffect(() => {
-    const ids = ["beranda", "layanan", "portofolio", "harga", "kontak"];
-    const els = ids
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => !!el);
-    const io = new IntersectionObserver(
-      (entries) => {
-        const hit = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (hit?.target.id) setActive(`#${hit.target.id}`);
-      },
-      { rootMargin: "-30% 0px -45% 0px", threshold: [0, 0.1, 0.25, 0.5] },
+    const sections = SECTION_IDS.map((id) => ({
+      id,
+      href: `#${id}`,
+      el: document.getElementById(id),
+    })).filter(
+      (entry): entry is { id: (typeof SECTION_IDS)[number]; href: string; el: HTMLElement } => entry.el !== null,
     );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, []);
 
-  useEffect(() => {
     let last = window.scrollY;
     let acc = 0;
+    let rafId: number | null = null;
+
+    const syncSections = () => {
+      rafId = null;
+      const vh = window.innerHeight;
+      const threshold = vh * 0.35;
+      const scrollY = window.scrollY;
+      const atBottom = scrollY > 0 && vh + scrollY >= document.documentElement.scrollHeight - 4;
+
+      let nextSolid = solidRef.current;
+      let nextActive = "#beranda";
+
+      for (const { id, href, el } of sections) {
+        const target = el.closest<HTMLElement>(".pin-spacer") ?? el;
+        const rect = target.getBoundingClientRect();
+        if (id === "beranda") {
+          nextSolid = rect.bottom <= 84;
+        }
+        if (rect.top <= threshold) {
+          nextActive = href;
+        }
+      }
+
+      if (atBottom) {
+        nextActive = "#kontak";
+      }
+
+      if (nextSolid !== solidRef.current) {
+        solidRef.current = nextSolid;
+        setSolid(nextSolid);
+      }
+      if (nextActive !== activeRef.current) {
+        activeRef.current = nextActive;
+        setActive(nextActive);
+      }
+    };
+
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(syncSections);
+    };
+
     const onScroll = () => {
       const y = window.scrollY;
       const dy = y - last;
       if (dy !== 0) suppressHoverUntilLeave.current = false;
-      setSolid(y > window.innerHeight * 1.7);
+      scheduleSync();
       if (dy > 0) {
         acc = 0;
         if (y > 80 && !head.current?.contains(document.activeElement)) {
           setMenuOpen(false);
         }
-      } else {
+      } else if (dy < 0) {
         acc += -dy;
         if (acc >= 24 && desktopMQ.current?.matches) {
           openedByHover.current = false;
@@ -82,8 +117,18 @@ export function Header({ waiting = false }: Props) {
       }
       last = y;
     };
+
+    if (last > 0) {
+      scheduleSync();
+    }
+
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", scheduleSync, { passive: true });
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", scheduleSync);
+    };
   }, [setMenuOpen]);
 
   useEffect(() => {

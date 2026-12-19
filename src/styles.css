@@ -153,7 +153,10 @@ main[tabindex="-1"]:focus {
 .header.solid::before {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 84px;
   background: rgba(241, 245, 247, 0.92);
   border-bottom: 1px solid var(--line);
 }
@@ -162,7 +165,7 @@ main[tabindex="-1"]:focus {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: auto auto auto;
+  grid-template-columns: 1fr auto 1fr;
   grid-template-areas: "left logo right";
   align-items: center;
   border-radius: 999px;
@@ -211,11 +214,13 @@ main[tabindex="-1"]:focus {
   opacity: 0;
   overflow: hidden;
   padding-block: 6px;
-  transition: max-width 420ms var(--ease), opacity 280ms ease;
+  transition: max-width 420ms var(--ease), opacity 280ms ease, padding 420ms var(--ease);
 }
 .header.open .wing { max-width: 520px; opacity: 1; }
-.nav-left { grid-area: left; padding-left: 8px; }
-.nav-right { grid-area: right; padding-right: 8px; }
+.nav-left { grid-area: left; justify-content: flex-end; padding-left: 0; }
+.nav-right { grid-area: right; justify-content: flex-start; padding-right: 0; }
+.header.open .nav-left { padding-left: 8px; }
+.header.open .nav-right { padding-right: 8px; }
 .nav-item {
   position: relative;
   text-decoration: none;
@@ -1101,6 +1106,7 @@ main[tabindex="-1"]:focus {
     padding-block: 0;
     flex-direction: column;
     align-items: stretch;
+    justify-content: flex-start;
     background: white;
     overflow: hidden;
     transition: max-height 420ms var(--ease), opacity 280ms ease, padding 280ms ease;
@@ -1108,9 +1114,10 @@ main[tabindex="-1"]:focus {
   .nav-left { border-radius: 22px 22px 0 0; padding: 0 14px; }
   .nav-right { border-radius: 0 0 22px 22px; padding: 0 14px; }
   .header.open .wing { max-width: none; max-height: 280px; opacity: 1; }
-  .header.open .nav-left { padding: 14px 14px 4px; }
-  .header.open .nav-right { padding: 4px 14px 14px; }
+  .header.open .nav-left { padding: 14px 14px 1px; }
+  .header.open .nav-right { padding: 1px 14px 14px; }
   .nav-item { text-align: center; font-size: 18px; padding: 10px; --from: 0px; }
+  .nav-item:not(.mulai):focus-visible { outline-offset: -2px; }
   .mulai { width: 100%; min-height: 46px; height: auto; margin-top: 8px; }
   .header.open .scrim { opacity: 1; pointer-events: auto; }
   .stage { display: block; padding: 88px 20px 24px; overflow: visible; min-height: 0; }
