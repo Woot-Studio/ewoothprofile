@@ -4,9 +4,10 @@
 
 This report documents the comprehensive engineering audit, remediation, automated test suite, security hardening, and deployment reliability improvements completed for **Ewooth Studio — Story v2** (`Woot-Studio/ewoothprofile`) while strictly preserving the existing visual identity, palette, typography, copy, pricing, business contact links, portfolio destinations, and animation concepts.
 
-- **Production baseline (`main`):** `5b05bee1229916d1b8bae1d5cd99b72ea4cbc0e1` (`rebuild: replace the site with Ewooth Story v2`)
-- **Superseded PR #1 (`origin/optimization/non-visual`):** `f593cc8bc1f35c3545dd640a48ed6d94af012d3f` — all 4 commits (`964ee04`, `40cc282`, `89b0742`, `f593cc8`) are preserved verbatim as ancestors of `audit/engineering-hardening`.
-- **Consolidated replacement PR:** [PR #2](https://github.com/Woot-Studio/ewoothprofile/pull/2) (`audit/engineering-hardening` -> `main`).
+- **Production baseline (`main` pre-audit):** `5b05bee1229916d1b8bae1d5cd99b72ea4cbc0e1` (`rebuild: replace the site with Ewooth Story v2`)
+- **Superseded [PR #1](https://github.com/Woot-Studio/ewoothprofile/pull/1) (`optimization/non-visual`):** `f593cc8bc1f35c3545dd640a48ed6d94af012d3f` — all 4 commits (`964ee04`, `40cc282`, `89b0742`, `f593cc8`) are preserved verbatim in `main` history (closed as superseded; obsolete branch deleted post-merge).
+- **Merged [PR #2](https://github.com/Woot-Studio/ewoothprofile/pull/2) (`audit/engineering-hardening` -> `main`):** Merge commit `7a141f33495f7bd679c66c0a923e4f34e250f227` (`7a141f3`, full history preserved; obsolete branch deleted post-merge).
+- **Live Production Release & QA Verdict:** Deployed from merged `main` (`7a141f3`) to **Cloudflare Workers** (`https://ewoothprofile.r-pinontoan19.workers.dev/`, Deployment `d61f758c-397b-4034-ad84-faf8515d813e`, Version `4f536143-39e5-4425-8e05-4c76551a42e5`; Custom Domains `ewoot.my.id` & `www.ewoot.my.id` edge-verified) — Independent Live Production QA Verdict: **`APPROVE_PRODUCTION`**.
 
 ---
 
@@ -143,13 +144,20 @@ Live Chromium hover and post-Pass-5 interaction verification resolved 2 critical
 
 ---
 
-## 6. Deployment Architecture, Rollback & Recovery
+## 6. Deployment Architecture, Live Release, Rollback & Recovery
 
-### Automated Production Path
+### Production Release & Verification Record
 - **Provider:** Cloudflare Workers Static Assets (`wrangler.jsonc`, `assets.directory: "./dist"`).
+- **Live Production URL:** `https://ewoothprofile.r-pinontoan19.workers.dev/`
+  - **Deployment ID:** `d61f758c-397b-4034-ad84-faf8515d813e` (`2026-12-19T13:46:54Z`, `100%` traffic, deployed from merged `main` `7a141f3`)
+  - **Version ID:** `4f536143-39e5-4425-8e05-4c76551a42e5`
+  - **Verified Pre-Merge Preview URL:** `https://pr-2-ewoothprofile.r-pinontoan19.workers.dev` (Version `05828ffb-cf2b-4fd9-bd3b-9dbb8eb9cc14`)
+  - **Custom Domains (`production`, `enabled: true`):** `ewoot.my.id` & `www.ewoot.my.id` — verified live on Cloudflare edge (`104.21.67.230`) serving HTTP `200` on `/` (inline `<style>`, `0` external `.css`, `index-VQZJlP5f.js`, all 6 security headers, `Cache-Control: public, max-age=0, must-revalidate`) and real HTTP `404` on unknown paths serving branded Indonesian `404.html`.
+- **Zone TLS Hardening (`ewoot.my.id`):** Patched `always_use_https` -> `"on"` (`success: true`); `min_tls_version` -> `"1.2"` is queued for immediate application once registrar `clientHold` clears and the zone transitions from `"moved"` to `"active"` (`HTTP 400 code 81436` while `"moved"`).
+- **Independent Live Production QA (`APPROVE_PRODUCTION`):** Verified live on `https://ewoothprofile.r-pinontoan19.workers.dev/` across Desktop (`1280x800`), Mobile (`390x844`), `prefers-reduced-motion: reduce`, and `/nonexistent-prod-404-check` (real HTTP `404`): **0 console errors**, **0 page errors**, **0 `securitypolicyviolation` CSP violations**, **0 axe-core WCAG 2.0/2.1/2.2 A & AA violations**, `0 px` horizontal overflow, `14/14` decoded images, all interactive flows (Intro, Header order/centering/scroll-up, keyboard nav, Hero CTAs, Services tabs & slider), and all verbatim WhatsApp/Email/Instagram/Portfolio links intact.
 - **Headers & 404:** `public/_headers` -> `dist/_headers`; `public/404.html` -> `dist/404.html` (`not_found_handling: "404-page"`).
-- **CI Verification:** `.github/workflows/verify.yml` runs on PRs to `main` (`npm ci`, `npm run build`, `npx wrangler deploy --dry-run`, `npm audit --audit-level=high`, static asset checks, and Playwright + axe-core E2E checks).
-- **Manual Fallback:** `.github/workflows/deploy.yml` runs strictly on manual `workflow_dispatch` with configurable `base_path` (`VITE_BASE`), backed by `BASE_URL`-aware runtime, HTML, and inlined-CSS asset resolution (`83f3375`; verified live with `0` 404s under `VITE_BASE=/ewoothprofile/`).
+- **CI Verification:** `.github/workflows/verify.yml` runs on PRs to `main` (`npm ci`, `npm run build`, `npx wrangler deploy --dry-run`, `npm audit --audit-level=high`, static asset checks, and `49/49` Playwright + axe-core E2E checks).
+- **Legacy GitHub Pages Removed:** Obsolete legacy GitHub Pages site (`build_type: "legacy"`) was disabled via `DELETE /repos/Woot-Studio/ewoothprofile/pages` and confirmed `404 Not Found`. `.github/workflows/deploy.yml` remains strictly manual `workflow_dispatch` fallback with configurable `base_path` (`VITE_BASE`), backed by `BASE_URL`-aware runtime, HTML, and inlined-CSS asset resolution (`83f3375`; verified live with `0` 404s under `VITE_BASE=/ewoothprofile/`).
 
 ### Rollback & Recovery Procedures
 1. **Instant Cloudflare Workers Rollback (via Wrangler):**
@@ -157,21 +165,21 @@ Live Chromium hover and post-Pass-5 interaction verification resolved 2 critical
    npx wrangler deployments list
    npx wrangler rollback
    ```
-   (Select the last known-good version ID to immediately restore edge traffic without rebuilding.)
-2. **Git Revert Deploy:** Revert the offending commit on `main` (`git revert <sha>`) and push to trigger a clean Workers rebuild, or deploy a known-good checkout manually via `npm ci && npm run deploy` after authenticating with `npx wrangler login`.
-3. **Manual GitHub Pages Fallback:** Trigger **Actions -> Deploy (Manual GitHub Pages Fallback) -> Run workflow** with `base_path: /ewoothprofile/` (or `/` with a custom domain).
+   - **Verified previous known-good production version:** Version `#15` (`afc0fccf-1c50-4051-8877-55afe09d692b`, Deployment `f4f11099-72b7-4512-bf88-4e8243f08fe6`, `2026-11-09T18:27:10Z`) — immediately restores prior edge traffic without rebuilding.
+2. **Git Revert Deploy:** Revert the offending commit on `main` (`git revert <sha>`) and deploy via `npm ci && npm run deploy` after authenticating with `npx wrangler login` (or a scoped Cloudflare API token).
+3. **Manual GitHub Pages Fallback:** Re-enable GitHub Pages in repo settings and trigger **Actions -> Deploy (Manual GitHub Pages Fallback) -> Run workflow** with `base_path: /ewoothprofile/` (or `/` with a custom domain).
 
 ---
 
-## 7. External Operational Blockers (Outside Repository)
+## 7. Remaining External Owner Actions (Outside Repository)
 
-1. **Custom Domain `ewoot.my.id` / `www.ewoot.my.id` Registrar `clientHold`:**
+1. **URGENT — Clear Custom Domain `ewoot.my.id` Registrar `clientHold` & Complete TLS 1.2 Hardening:**
    - Authoritative PANDI RDAP confirms `EWOOT.MY.ID` is registered through `2027-11-08T23:59:59Z` and delegated to `elijah.ns.cloudflare.com` and `lola.ns.cloudflare.com` (`secureDNS.delegationSigned: false`).
-   - Direct authoritative TCP DNS queries to `elijah.ns.cloudflare.com` and direct HTTPS requests to Cloudflare edge (`104.21.67.230`) confirm Cloudflare DNS, TLS, and Workers static hosting are active and serving HTTP 200 for both `ewoot.my.id` and `www.ewoot.my.id`.
-   - Public recursive resolvers return `NXDOMAIN` solely because the registrar (**PT Registrasi Neva Angkasa**, `admin@rna.id`, PANDI Registrar ID `1`) placed EPP status **`client hold`** on `2026-12-08T19:00:52Z` (30 days post-registration — typical registrant email/KYC verification hold).
-   - **Action required (domain owner):** Complete registrar verification / clear `clientHold` in the registrar portal or with `admin@rna.id`. Public DNS will automatically resume once `clientHold` is lifted.
-2. **Cloudflare `Workers Builds: ewoothprofile` Dashboard Build Failures:**
-   - `Workers Builds: ewoothprofile` (Cloudflare account `28f2e8fdd784e830a45f67aea76b013d`) failed on `main` (`5b05bee`), PR #1 (`f593cc8`), and PR #2, even though `npm ci`, `npm run build`, and `npx wrangler deploy --dry-run` all pass cleanly on Linux Node 22 in GitHub Actions.
-   - **Action required (Cloudflare account owner):** Inspect the Workers Builds dashboard log for service `ewoothprofile`, verify the configured Build Command (`npm run build`), Deploy Command (`npx wrangler deploy` for production / `npx wrangler versions upload` for previews), Node version (`22`), and root directory (`/`).
-3. **Legacy GitHub Pages Cleanup:**
-   - GitHub Pages on `Woot-Studio/ewoothprofile` remains configured in `legacy` mode (`main` `/`), serving stale unbuilt v1 HTML at `https://woot-studio.github.io/ewoothprofile/`. Disable legacy GitHub Pages in repository settings (or via GitHub Pages API) once Cloudflare Workers automated deployment on `main` is confirmed green.
+   - Direct authoritative TCP DNS queries to `elijah.ns.cloudflare.com` and direct HTTPS requests to Cloudflare edge (`104.21.67.230`) confirm Cloudflare DNS, TLS (3 active certificate packs), and the new hardened Workers production deployment (`4f536143-39e5-4425-8e05-4c76551a42e5`) are live and serving HTTP `200` for both `ewoot.my.id` and `www.ewoot.my.id`.
+   - Public recursive resolvers return `NXDOMAIN` — and Cloudflare currently marks Zone `f0a14c57dbc1d08a75b9edca1177bfc5` as **`"moved"`** — solely because the registrar (**PT Registrasi Neva Angkasa**, `admin@rna.id`, PANDI Registrar ID `1`) placed EPP status **`client hold`** on `2026-12-08T19:00:52Z` (30 days post-registration — typical registrant email/KYC verification hold).
+   - **Action required (domain owner):** Complete registrar verification / clear `clientHold` promptly in the registrar portal or with `admin@rna.id` so public DNS resumes and Cloudflare does not auto-purge the `"moved"` zone. Once the zone status returns to `"active"`, update **SSL/TLS -> Edge Certificates -> Minimum TLS Version** to **`1.2`** (currently blocked by Cloudflare error `81436` while `"moved"`).
+2. **Cloudflare `Workers Builds: ewoothprofile` Dashboard Build Config:**
+   - `Workers Builds: ewoothprofile` (Cloudflare account `28f2e8fdd784e830a45f67aea76b013d`) failed on Git-connected pushes even though `npm ci`, `npm run build`, `npx wrangler deploy --dry-run`, `npx wrangler versions upload`, and live production `npx wrangler deploy` all succeeded cleanly. The Builds API (`/builds/builds/{uuid}/logs` and `/builds/workers/ewoothprofile/triggers`) returned `403 code 12004` because the temporary release token did not include `Account -> Workers Builds Configuration: Read/Edit`.
+   - **Action required (Cloudflare account owner):** Inspect the Workers Builds dashboard log & trigger settings for service `ewoothprofile` (Build Command `npm run build`, Deploy Command `npx wrangler deploy`, Non-production Deploy Command `npx wrangler versions upload`, Node version `22`, root directory `/`) so future Git pushes auto-deploy cleanly.
+3. **Temporary Cloudflare API Token Hygiene:**
+   - The local `.env.local` file used during preview/production deployment was deleted immediately after live production verification (`APPROVE_PRODUCTION`). Rotate or revoke the temporary Cloudflare API token in **Cloudflare Dashboard -> My Profile -> API Tokens** if no longer needed for CLI operations.
