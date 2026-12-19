@@ -46,17 +46,23 @@ jobs:
           test -s dist/robots.txt
           test -s dist/sitemap.xml
           test -s dist/favicon.png
+          test -s dist/favicon-32.png
           test -s dist/work/ewooth.jpg
           test -s dist/work/ewooth.webp
+          test -s dist/work/ewooth-800.webp
           test -s dist/work/pull.jpg
           test -s dist/work/pull.webp
+          test -s dist/work/pull-800.webp
           test -s dist/work/cocopra.jpg
           test -s dist/work/cocopra.webp
+          test -s dist/work/cocopra-800.webp
           ! test -e dist/porto
           grep -q 'https://ewoot.my.id/' dist/sitemap.xml
           grep -q 'rel="canonical"' dist/index.html
           grep -q 'property="og:image"' dist/index.html
           grep -q 'application/ld+json' dist/index.html
+          grep -q '<style>' dist/index.html
+          ! grep -q 'rel="stylesheet"' dist/index.html
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
