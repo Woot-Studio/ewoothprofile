@@ -49,29 +49,35 @@ This report documents the comprehensive engineering audit, remediation, automate
 
 | Metric | Baseline (`main` `5b05bee`) | Hardened (`audit/engineering-hardening`) | Delta |
 | --- | --- | --- | --- |
-| Main JS (`dist/assets/index-*.js`) | 458.06 kB (158.03 kB gzip) | 414.90 kB (138.16 kB gzip) | **-43.16 kB raw / -19.87 kB gzip (-12.6%)** |
-| `Draggable` chunk | Bundled statically in main JS | 35.04 kB (13.48 kB gzip) deferred until first pointer event in `#beranda` | **0 ms on boot**; eliminated from mobile & reduced-motion |
+| Entry JS (`dist/assets/index-*.js`) | 458.06 kB (158.03 kB gzip) | **291.39 kB (89.58 kB gzip)** | **-166.67 kB raw / -68.45 kB gzip (-43.3% vs `main`, -43.6% vs PR #1)** |
+| Render-blocking external CSS | 30.44 kB (`6.96 kB` gzip) external `<link>` | **0 external `.css`** (`dist/index.html` `38.90 kB` / `9.49 kB` gzip with inlined `<style>`) | **0 render-blocking CSS requests** |
+| Async motion chunks (`gsap`, `ScrollTrigger`, `heroMotion`, `Draggable`) | Bundled statically in main JS | `gsap` `28.10 kB` gz, `ScrollTrigger` `18.29 kB` gz, `heroMotion` `4.11 kB` gz, `Draggable` `13.48 kB` gz | **0 B loaded on Mobile boot**; Desktop loads after Intro; `Draggable` on first real pointer move/down |
 | Logo SVG (`src/assets/ewooth-logo.svg`) | 41,703 B (16,278 B gzip) | 17,993 B (5,340 B gzip) | **-56.9% raw / -67.2% gzip** |
-| Delivered portfolio images (`public/work/`) | 421,419 B (JPG only) | 277,000 B (WebP with JPG fallback) | **-144,419 B (-34.3%)** |
+| Delivered portfolio images (`public/work/`) | 421,419 B (1440w JPG only) | `800w` WebP (`112,714 B` total across 3 shots) + `1440w` WebP (`277,000 B`) + JPG fallbacks | **-73.3% on Mobile (`800w`) / -34.3% on high-DPI (`1440w`)** |
+| Support chat avatar (`public/favicon-32.png`) | 4,962 B (`64x74`) | 1,995 B (`32x37`) | **-59.8%** (`image-delivery-insight` 100 on Desktop) |
 | Unused legacy `public/porto/*` | 297,810 B (4 files) | 0 B (deleted) | **-297.8 kB** |
 | Desktop Hero idle rAF / reflows | 35 forced reflows/frame continuously | 0 idle mutations; pauses during scrub (`p >= 0.04`), offscreen, & hidden | Eliminated continuous CPU drain |
 
-### Zero-Lag Optimization Pass (`src/scheduleScene.ts`, `Intro.tsx`, `Hero.tsx`, `styles.css`)
+### Zero-Synchronous-GSAP & Zero-Lag Architecture (`vite.config.ts`, `gsap-loader.ts`, `scheduleScene.ts`, `Intro.tsx`, `Hero.tsx`, `heroMotion.ts`, `styles.css`)
 
-- **Chunked below-the-fold ScrollTrigger init (`src/scheduleScene.ts`):** Defers below-the-fold scenes (`Devices`/`Progress` slot `0`, `Support`/`Services` slot `1`, `Work`/`Pricing`/`Contact` slot `2`) past First Paint in non-blocking slices with a single coalesced `ScrollTrigger.sort(); ScrollTrigger.refresh()` (synchronous when `?shot=` is set).
-- **GPU-composited Intro & snappier choreography (`Intro.tsx`, `styles.css`):** Replaced software `clip-path: circle(...)` curtain animation with GPU-composited `opacity: 0` (`will-change: opacity`, `force3D: true`), throttled counter DOM writes to integer changes, and tightened first-visit duration (`countDur: 0.65s`, `morphDur: 0.50s`) while preserving exact visual choreography.
-- **GPU-composited Hero scrub & deferred `Draggable` (`Hero.tsx`, `styles.css`):** Animated desktop & mobile tile translations via GPU-composited `x`/`y` (`force3D: true`), paused `.ch` `fontVariationSettings` during scroll scrub (`p >= 0.04`) with `text-rendering: optimizeSpeed` on `.ch`, and deferred `gsap/Draggable` import until the first pointer interaction inside `#beranda` (paired with CSS `cursor: grab` / `.hero.hero-scrubbed .tile-drag { cursor: auto }`).
+- **Build-only CSS inlining (`vite.config.ts`):** Zero-dependency `inlineStylesPlugin` (`apply: "build"`, `enforce: "post"`) inlines minified CSS into `<style>` in `dist/index.html` (`9.49 kB` gzip, inside the 14 KB initial TCP window) and removes the external `.css` file, eliminating all render-blocking CSS requests with 0 CSP violations.
+- **Decoupled async GSAP + chunked scene scheduler (`gsap-loader.ts`, `scheduleScene.ts`, `heroMotion.ts`):** Removed all static `gsap` and `ScrollTrigger` imports from `main.tsx`, `App.tsx`, `Header.tsx`, `Intro.tsx`, and all 8 scenes; extracted Hero's imperative controller into async `src/scenes/heroMotion.ts`. Desktop waits for `notifyIntroDone()` before draining scenes `0..7` one per macrotask slice; Mobile (`<768px`, `!shot`) defers `loadGsap()` completely until the first real user interaction (`scroll`, `touchstart`, `pointerdown`, `wheel`, `keydown`, width-change `resize`, `triggerGsapNow()`, or URL hash), yielding **0 B** of motion JS on Mobile boot.
+- **Zero post-mount forced reflow (`scheduleScene.ts`, `Intro.tsx`):** Cached viewport width at module load (`getViewportWidth()`) before `createRoot().render()` mutates DOM and avoided post-mount `window.scrollY` reads, dropping Mobile `forced-reflow-insight` to **`0 ms` (`score 1.0`)**.
+- **Pure-CSS & WAAPI `<Intro />` (`Intro.tsx`, `styles.css`):** Replaced GSAP + software `clip-path: circle(...)` curtain with pure-CSS `@keyframes intro-tag-swing`, integer-throttled rAF counter, GPU-composited WAAPI `Element.animate` logo morph + `opacity: 0` fade, and `fill: "backwards"` Hero headline reveal.
+- **GPU-composited Hero scrub, lazy `splitChars`, & deferred `Draggable` (`heroMotion.ts`, `styles.css`):** Animated tile scrub via GPU-composited `x`/`y` (`force3D: true`), paused `.ch` variable-font writes during scroll (`p >= 0.04`) with `text-rendering: optimizeSpeed`, deferred `splitChars(h1)` to first desktop `pointermove`, and deferred `gsap/Draggable` strictly to real `"pointermove"`/`"pointerdown"` (excluding synthetic `"pointerenter"` at `(0, 0)`).
 
-### Real Lighthouse 13.9.1 — Before (`10ce8a5`) vs. After Zero-Lag Pass
+### Real Lighthouse 13.9.1 Progression — Baseline (`10ce8a5`) to Pass 5 Final
 
-| Run | Performance | A11y / BP / SEO | FCP | LCP | TBT | CLS | Speed Index | Max Long Task |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Desktop (`/`)** | `69` -> **`78` (+9)** | `100 / 100 / 100` | `212 -> 240 ms` | `1049 -> 808 ms` (**-241 ms**) | `710 -> 492 ms` (**-31%**) | **`0`** | `1871 -> 1246 ms` (**-33%**) | `434 -> 330 ms` (`Draggable` 0 ms on boot) |
-| **Mobile (`/`)** | `64` -> **`78` (+14)** | `100 / 100 / 100` | `1821 -> 1951 ms` | `2895 -> 1951 ms` (**-944 ms**) | `1654 -> 757 ms` (**-54%**) | **`0`** | `4756 -> 3334 ms` (**-1422 ms**) | `1542 -> 630 ms` (**-59%**) |
-| **Desktop (`/?nointro`)** | `72` -> **`88` (+16)** | `100 / 100 / 100` | `248 -> 228 ms` | `1102 -> 794 ms` (**-308 ms**) | `666 -> 290 ms` (**-56%**) | **`0`** | `1043 -> 800 ms` (**-23%**) | `393 -> 163 ms` (**-59%**) |
-| **Mobile (`/?nointro`)** | `80` -> `74`* | `100 / 100 / 100` | `1860 -> 1835 ms` | `2727 -> 1835 ms` (**-892 ms**) | `585 -> 1287 ms`* | **`0`** | `2488 -> 2595 ms` | `603 -> 546 ms` (`index.js`)* |
+| Profile | Perf (Baseline -> Final) | A11y / BP / SEO | FCP | LCP | TBT | CLS | Speed Index | Forced Reflow | Render Block | Image Delivery |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Desktop `/` Run 1** | `69` -> **`100` (+31)** | `100 / 100 / 100` | `176 ms` | **`176 ms`** (`-83%`) | **`32 ms`** (`-95%`) | **`0`** | `1124 ms` | `23 / 36 ms` | **`0`** | **`100` (0 B)** |
+| **Desktop `/` Run 2** | `69` -> **`100` (+31)** | `100 / 100 / 100` | `176 ms` | **`176 ms`** (`-83%`) | **`28 ms`** (`-96%`) | **`0`** | **`948 ms`** | `101 / 183 ms` | **`0`** | **`100` (0 B)** |
+| **Desktop `/?nointro`** | `72` -> **`100` (+28)** | `100 / 100 / 100` | `175 ms` | `698 ms` | **`31 ms`** (`-95%`) | **`0`** | **`565 ms`** | `24 / 36 ms` | **`0`** | **`100` (0 B)** |
+| **Mobile `/` Run 1** | `64` -> **`96` (+32)** | `100 / 100 / 100` | `1364 ms` | **`1364 ms`** (`-53%`) | **`206 ms`** (`-88%`) | **`0`** | `2598 ms` | **`0 ms` (`1.0`)** | **`0`** | **`100` (0 B)** |
+| **Mobile `/` Run 2** | `64` -> **`99` (+35)** | `100 / 100 / 100` | `1330 ms` | **`1330 ms`** (`-54%`) | **`116 ms`** (`-93%`) | **`0`** | **`2197 ms`** | **`0 ms` (`1.0`)** | **`0`** | **`100` (0 B)** |
+| **Mobile `/?nointro`** | `80` -> **`95`* (+15)** | `100 / 100 / 100` | **`680 ms`** | **`680 ms`** (`-75%`) | `250 ms`* | **`0`** | **`1129 ms`** | **`0 ms` (`1.0`)** | **`0`** | **`100` (0 B)** |
 
-*\*Note on Mobile `/?nointro`: Single-run unattributable OS/browser stall (`1,427 ms` at `t = 1013 ms` prior to JS execution) inflated TBT; actual application `index.js` max long task improved (`603 -> 546 ms`) and LCP improved by `-892 ms`. Lighthouse `forced-reflow-insight` dropped `472 -> 342 ms` on Desktop `/` and `327 -> 177 ms` on Desktop `/?nointro`.*
+*\*Mobile Pass 5 confirmed `ewooth-800.webp` (`50.9 kB`) selected on Mobile, `favicon-32.png` (`2.3 kB`) on Desktop, and **0 bytes** of `gsap`/`ScrollTrigger`/`heroMotion`/`Draggable` fetched on Mobile boot. On Mobile `/?nointro`, halving FCP/LCP (`680 ms`) placed the single `244 ms` React initial mount inside the FCP->TTI TBT window while cutting total MainThread work `-62%` (`3552 -> 1335 ms`).*
 
 ### CDP Opening Lag, Long Tasks & Scroll FPS — Before vs. After
 
