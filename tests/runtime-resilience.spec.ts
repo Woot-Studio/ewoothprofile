@@ -18,31 +18,44 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
 
     // While .intro is visible, skip link, header, main, and footer must ALL be inert
     await expect(page.locator(".intro")).toHaveCount(1);
-    const duringIntroInert = await page.evaluate(() => ({
-      skipInert: document.querySelector<HTMLElement>("a.skip")?.inert,
-      headerInert: document.querySelector<HTMLElement>("header.header")?.inert,
-      mainInert: document.querySelector<HTMLElement>("main#main-content")?.inert,
-      footerInert: document.querySelector<HTMLElement>("footer.footer")?.inert,
-    }));
-    expect(duringIntroInert).toEqual({
+    const duringIntro = await page.evaluate(() => {
+      const btn = document.querySelector<HTMLElement>(".logo-btn");
+      const r = btn?.getBoundingClientRect();
+      return {
+        skipInert: document.querySelector<HTMLElement>("a.skip")?.inert,
+        headerInert: document.querySelector<HTMLElement>("header.header")?.inert,
+        mainInert: document.querySelector<HTMLElement>("main#main-content")?.inert,
+        footerInert: document.querySelector<HTMLElement>("footer.footer")?.inert,
+        cx: r ? r.left + r.width / 2 : null,
+        cy: r ? r.top + r.height / 2 : null,
+      };
+    });
+    expect({
+      skipInert: duringIntro.skipInert,
+      headerInert: duringIntro.headerInert,
+      mainInert: duringIntro.mainInert,
+      footerInert: duringIntro.footerInert,
+    }).toEqual({
       skipInert: true,
       headerInert: true,
       mainInert: true,
       footerInert: true,
     });
 
-    // Attempting to click/tap the logo button coordinates behind the Intro curtain must NOT open the menu
-    const logoBox = await page.locator(".logo-btn").boundingBox();
-    expect(logoBox).not.toBeNull();
-    if (logoBox) {
-      const cx = logoBox.x + logoBox.width / 2;
-      const cy = logoBox.y + logoBox.height / 2;
+    // Attempting to click/tap the logo button coordinates behind the active Intro curtain must NOT open the menu
+    expect(duringIntro.cx).not.toBeNull();
+    expect(duringIntro.cy).not.toBeNull();
+    if (duringIntro.cx !== null && duringIntro.cy !== null) {
       if (isMobile) {
-        await page.touchscreen.tap(cx, cy);
+        await page.touchscreen.tap(duringIntro.cx, duringIntro.cy);
       } else {
-        await page.mouse.click(cx, cy);
+        await page.mouse.click(duringIntro.cx, duringIntro.cy);
       }
-      await expect(page.locator("header.header")).not.toHaveClass(/\bopen\b/);
+      const afterCurtainTap = await page.evaluate(() => ({
+        introStillPresent: Boolean(document.querySelector(".intro")),
+        headerOpen: document.querySelector("header.header")?.classList.contains("open") ?? false,
+      }));
+      expect(afterCurtainTap).toEqual({ introStillPresent: true, headerOpen: false });
     }
 
     // Wait for intro to finish & unmount cleanly
@@ -330,7 +343,9 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
     isMobile,
   }) => {
     const pageErrors: string[] = [];
+    const requestedUrls: string[] = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
+    page.on("request", (req) => requestedUrls.push(req.url()));
 
     await page.goto("/?nointro=1", { waitUntil: "networkidle" });
     await page.waitForTimeout(400);
@@ -343,22 +358,55 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
     expect(dotAnimation).toBe("none");
 
     if (!isMobile) {
-      // Desktop: Hero Draggable loads and survives scrolling down & returning to top
+      // Desktop: Draggable chunk MUST NOT be fetched during initial boot before pointer interaction
+      expect(requestedUrls.some((u) => /Draggable/i.test(u))).toBe(false);
+
       const tileDrag = page.locator('.tile[data-id="nav"] .tile-drag');
       await expect
         .poll(() => tileDrag.evaluate((el) => getComputedStyle(el).cursor), { timeout: 5000 })
         .toBe("grab");
 
-      // Scroll down past Hero 4% threshold, wait, then return to top
-      await page.evaluate(() => window.scrollTo({ top: 500, behavior: "instant" }));
-      await page.waitForTimeout(250);
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await page.waitForTimeout(250);
+      // Moving pointer into #beranda lazily loads Draggable chunk cleanly
+      const [draggableResp] = await Promise.all([
+        page.waitForResponse((res) => /Draggable/i.test(res.url()) && res.status() === 200, { timeout: 5000 }),
+        page.mouse.move(600, 300),
+      ]);
+      expect(draggableResp.ok()).toBe(true);
 
-      // Must be re-enabled (cursor back to "grab")
+      // Scroll down past Hero 4% threshold (disables drag), then return to top (re-enables drag)
+      await page.evaluate(() => window.scrollTo({ top: 500, behavior: "instant" }));
+      await expect
+        .poll(() => tileDrag.evaluate((el) => getComputedStyle(el).cursor), { timeout: 3000 })
+        .toBe("auto");
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+
+      // Must be re-enabled (cursor back to "grab" AND real drag moves the tile)
       await expect
         .poll(() => tileDrag.evaluate((el) => getComputedStyle(el).cursor), { timeout: 3000 })
         .toBe("grab");
+
+      const startBox = await tileDrag.boundingBox();
+      expect(startBox).not.toBeNull();
+      if (startBox) {
+        const cx = startBox.x + startBox.width / 2;
+        const cy = startBox.y + startBox.height / 2;
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+        await page.mouse.move(cx - 80, cy + 60, { steps: 6 });
+        const midBox = await tileDrag.boundingBox();
+        await page.mouse.up();
+        expect(midBox).not.toBeNull();
+        if (midBox) {
+          const movedDist = Math.hypot(midBox.x - startBox.x, midBox.y - startBox.y);
+          expect(movedDist).toBeGreaterThan(25);
+        }
+      }
+
+      // Move pointer out so Hero rAF settles/stops when idle
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => {
+        document.documentElement.dispatchEvent(new PointerEvent("pointerleave"));
+      });
 
       // Hero rAF settles/stops when idle — count style mutations on .ch spans over 450ms with no input
       await page.waitForTimeout(700);

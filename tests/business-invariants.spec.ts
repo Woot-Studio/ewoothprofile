@@ -65,9 +65,10 @@ test.describe("Business & Brand Invariants", () => {
     });
 
     // Fresh load (including Intro) to verify all 10 sections including Intro
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".intro")).toBeVisible();
     await expect(page.locator(".intro")).toHaveCount(0, { timeout: 6000 });
+    await page.waitForLoadState("networkidle");
 
     // Verify all section landmarks exist
     for (const selector of [
