@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { assetUrl } from "../constants";
 import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
@@ -22,9 +23,9 @@ const PROJECTS: readonly Project[] = [
     name: "Ewooth Studio",
     type: "Company profile",
     href: "https://ewoot.my.id/",
-    img: "/work/ewooth.jpg",
-    webp: "/work/ewooth.webp",
-    webp800: "/work/ewooth-800.webp",
+    img: assetUrl("work/ewooth.jpg"),
+    webp: assetUrl("work/ewooth.webp"),
+    webp800: assetUrl("work/ewooth-800.webp"),
     w: 1440,
     h: 1800,
     cta: "Buka Ewooth Studio",
@@ -34,9 +35,9 @@ const PROJECTS: readonly Project[] = [
     name: "PULL",
     type: "Landing page",
     href: "https://pull-landing-page.vercel.app/",
-    img: "/work/pull.jpg",
-    webp: "/work/pull.webp",
-    webp800: "/work/pull-800.webp",
+    img: assetUrl("work/pull.jpg"),
+    webp: assetUrl("work/pull.webp"),
+    webp800: assetUrl("work/pull-800.webp"),
     w: 1440,
     h: 1600,
     cta: "Buka PULL",
@@ -47,9 +48,9 @@ const PROJECTS: readonly Project[] = [
     type: "Landing page",
     konsep: true,
     href: "https://cocopra-id.vercel.app/",
-    img: "/work/cocopra.jpg",
-    webp: "/work/cocopra.webp",
-    webp800: "/work/cocopra-800.webp",
+    img: assetUrl("work/cocopra.jpg"),
+    webp: assetUrl("work/cocopra.webp"),
+    webp800: assetUrl("work/cocopra-800.webp"),
     w: 1440,
     h: 1700,
     cta: "Buka Cocopra",
@@ -186,7 +187,7 @@ export function Work() {
                   />
                 </picture>
                 <div className="screen-off" aria-hidden="true">
-                  <img src="/favicon.png" alt="" width={64} height={74} loading="lazy" decoding="async" />
+                  <img src={assetUrl("favicon.png")} alt="" width={64} height={74} loading="lazy" decoding="async" />
                 </div>
               </div>
               <div className="crop c1" style={{ overflow: "hidden" }} aria-hidden="true">

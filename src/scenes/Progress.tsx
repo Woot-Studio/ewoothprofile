@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { assetUrl } from "../constants";
 import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
@@ -197,12 +198,12 @@ export function Progress() {
                 </div>
                 <picture style={{ display: "contents" }}>
                   <source
-                    srcSet="/work/ewooth-800.webp 800w, /work/ewooth.webp 1440w"
+                    srcSet={`${assetUrl("work/ewooth-800.webp")} 800w, ${assetUrl("work/ewooth.webp")} 1440w`}
                     sizes="(max-width: 767px) 92vw, 640px"
                     type="image/webp"
                   />
                   <img
-                    src="/work/ewooth.jpg"
+                    src={assetUrl("work/ewooth.jpg")}
                     alt="Pratinjau website namabisnis.com"
                     width={1440}
                     height={1800}

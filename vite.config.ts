@@ -10,6 +10,20 @@ const allowedHosts = process.env.VITE_ALLOWED_HOSTS
 
 const hostConfig = allowedHosts?.length ? { allowedHosts } : {};
 
+function rewriteCssRootUrls(css: string, normalizedBase: string): string {
+  if (normalizedBase === "/") return css;
+  return css.replace(
+    /url\(\s*(?:"(\/(?!\/)[^"]+)"|'(\/(?!\/)[^']+)'|(\/(?!\/)[^)\s'"]+))\s*\)/gi,
+    (match, doubleQuoted?: string, singleQuoted?: string, unquoted?: string) => {
+      const assetPath = doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+      if (!assetPath || assetPath.startsWith(normalizedBase)) return match;
+      const quote =
+        doubleQuoted !== undefined ? '"' : singleQuoted !== undefined ? "'" : "";
+      return `url(${quote}${normalizedBase}${assetPath.slice(1)}${quote})`;
+    },
+  );
+}
+
 function inlineStylesPlugin(publicBase: string): Plugin {
   const normalizedBase = publicBase.endsWith("/") ? publicBase : `${publicBase}/`;
 
@@ -43,8 +57,10 @@ function inlineStylesPlugin(publicBase: string): Plugin {
             ? cssEntry.source
             : new TextDecoder().decode(cssEntry.source);
 
+        const rewrittenCss = rewriteCssRootUrls(cssText, normalizedBase);
+
         inlinedAssets.add(assetKey);
-        const safeCss = cssText.replace(/<\/style/gi, "<\\/style");
+        const safeCss = rewrittenCss.replace(/<\/style/gi, "<\\/style");
         return `<style>${safeCss}</style>`;
       });
 

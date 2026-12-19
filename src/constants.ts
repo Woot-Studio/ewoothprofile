@@ -11,3 +11,9 @@ export function planWhatsApp(name: string, price: string): string {
 }
 
 export const MAIL = "mailto:ewoothstudio@gmail.com";
+
+const BASE_URL = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
+
+export function assetUrl(path: string): string {
+  return `${BASE_URL}${path.replace(/^\/+/, "")}`;
+}

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { assetUrl } from "../constants";
 import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
@@ -126,7 +127,7 @@ export function Support() {
                 <time>10.40</time>
               </div>
               <span className="ava logo-ava" aria-hidden="true">
-                <img src="/favicon-32.png" alt="" width={20} height={23} loading="lazy" decoding="async" />
+                <img src={assetUrl("favicon-32.png")} alt="" width={20} height={23} loading="lazy" decoding="async" />
               </span>
             </div>
           </div>
