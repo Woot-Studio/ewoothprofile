@@ -384,4 +384,55 @@ test.describe("Navigation & Header Interactions", () => {
       )
       .toEqual({ solid: false, active: "#beranda" });
   });
+
+  test("smart scroll-up headroom ignores small rewinds, opens on deliberate desktop scroll-up, and auto-closes unless hovered", async ({
+    page,
+    isMobile,
+  }) => {
+    await page.goto("/?nointro=1", { waitUntil: "networkidle" });
+    if (!isMobile) {
+      await page.waitForFunction(
+        () => document.querySelector(".hero")?.classList.contains("hero-ready"),
+        { timeout: 10000 },
+      );
+      await page.mouse.move(20, 420);
+    }
+
+    const header = page.locator("header.header");
+
+    // Scroll down to mid-page so upward scrolls have room and menu starts closed
+    await page.evaluate(() => window.scrollTo({ top: 3000, behavior: "instant" }));
+    await page.waitForTimeout(150);
+    await expect(header).not.toHaveClass(/\bopen\b/);
+
+    if (isMobile) {
+      // Mobile navbar must remain closed on upward scroll
+      await page.evaluate(() => window.scrollTo({ top: 2500, behavior: "instant" }));
+      await page.waitForTimeout(250);
+      await expect(header).not.toHaveClass(/\bopen\b/);
+      return;
+    }
+
+    // 1. Small upward rewind (~60px < 140px threshold) keeps desktop navbar CLOSED
+    await page.evaluate(() => window.scrollTo({ top: 2940, behavior: "instant" }));
+    await page.waitForTimeout(200);
+    await expect(header).not.toHaveClass(/\bopen\b/);
+
+    // 2. Deliberate upward scroll (>= 180px total) opens desktop navbar automatically
+    await page.evaluate(() => window.scrollTo({ top: 2740, behavior: "instant" }));
+    await expect(header).toHaveClass(/\bopen\b/);
+
+    // 3. With pointer outside header, smart timer (~2600ms) auto-closes cleanly
+    await expect(header).not.toHaveClass(/\bopen\b/, { timeout: 4500 });
+
+    // 4. Deliberate upward scroll again -> hover inside nav keeps it open past 2600ms -> leave closes cleanly
+    await page.evaluate(() => window.scrollTo({ top: 2520, behavior: "instant" }));
+    await expect(header).toHaveClass(/\bopen\b/);
+    await page.locator(".nav-shell").hover();
+    await page.waitForTimeout(2900);
+    await expect(header).toHaveClass(/\bopen\b/);
+
+    await page.mouse.move(20, 420);
+    await expect(header).not.toHaveClass(/\bopen\b/, { timeout: 2500 });
+  });
 });

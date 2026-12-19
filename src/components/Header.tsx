@@ -31,13 +31,38 @@ export function Header({ waiting = false }: Props) {
   const reduceMQ = useRef<MediaQueryList | null>(null);
   const unlockScroll = useRef<(() => void) | null>(null);
   const openedByHover = useRef(false);
+  const openedByScroll = useRef(false);
+  const pointerInside = useRef(false);
   const suppressHoverUntilLeave = useRef(false);
 
   const setMenuOpen = useCallback((next: boolean) => {
     openRef.current = next;
-    if (!next) openedByHover.current = false;
+    if (!next) {
+      openedByHover.current = false;
+      openedByScroll.current = false;
+    }
     setOpen(next);
   }, []);
+
+  const cancelClose = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const armClose = useCallback(
+    (delay = 600) => {
+      cancelClose();
+      closeTimer.current = window.setTimeout(() => {
+        closeTimer.current = null;
+        if (!pointerInside.current && !head.current?.contains(document.activeElement)) {
+          setMenuOpen(false);
+        }
+      }, delay);
+    },
+    [cancelClose, setMenuOpen],
+  );
 
   useEffect(() => {
     desktopMQ.current = window.matchMedia("(min-width: 768px)");
@@ -104,15 +129,27 @@ export function Header({ waiting = false }: Props) {
       scheduleSync();
       if (dy > 0) {
         acc = 0;
-        if (y > 80 && !head.current?.contains(document.activeElement)) {
+        if (openRef.current && y > 80 && !head.current?.contains(document.activeElement)) {
+          cancelClose();
           setMenuOpen(false);
         }
       } else if (dy < 0) {
         acc += -dy;
-        if (acc >= 24 && desktopMQ.current?.matches) {
-          openedByHover.current = false;
-          setMenuOpen(true);
-          acc = 0;
+        if (desktopMQ.current?.matches) {
+          if (openRef.current) {
+            if (openedByScroll.current && !pointerInside.current) {
+              armClose(2600);
+            }
+            acc = 0;
+          } else if (acc >= 140) {
+            openedByHover.current = false;
+            openedByScroll.current = true;
+            setMenuOpen(true);
+            if (!pointerInside.current) {
+              armClose(2600);
+            }
+            acc = 0;
+          }
         }
       }
       last = y;
@@ -129,7 +166,7 @@ export function Header({ waiting = false }: Props) {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", scheduleSync);
     };
-  }, [setMenuOpen]);
+  }, [armClose, cancelClose, setMenuOpen]);
 
   useEffect(() => {
     if (!open || reduceMQ.current?.matches) return;
@@ -155,6 +192,7 @@ export function Header({ waiting = false }: Props) {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        cancelClose();
         suppressHoverUntilLeave.current = true;
         setMenuOpen(false);
         if (head.current?.contains(document.activeElement)) {
@@ -164,6 +202,8 @@ export function Header({ waiting = false }: Props) {
     };
     const onPointerDown = (e: PointerEvent) => {
       if (head.current && !head.current.contains(e.target as Node)) {
+        cancelClose();
+        pointerInside.current = false;
         suppressHoverUntilLeave.current = false;
         setMenuOpen(false);
       }
@@ -174,7 +214,7 @@ export function Header({ waiting = false }: Props) {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [open, setMenuOpen]);
+  }, [cancelClose, open, setMenuOpen]);
 
   useEffect(() => {
     if (!open || waiting) return;
@@ -215,28 +255,7 @@ export function Header({ waiting = false }: Props) {
     };
   }, [open, waiting]);
 
-  useEffect(
-    () => () => {
-      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
-    },
-    [],
-  );
-
-  const cancelClose = () => {
-    if (closeTimer.current !== null) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  };
-
-  const armClose = () => {
-    cancelClose();
-    closeTimer.current = window.setTimeout(() => {
-      if (!head.current?.contains(document.activeElement)) {
-        setMenuOpen(false);
-      }
-    }, 600);
-  };
+  useEffect(() => () => cancelClose(), [cancelClose]);
 
   const handleBlur = (e: FocusEvent<HTMLElement>) => {
     if (!openRef.current) return;
@@ -250,6 +269,7 @@ export function Header({ waiting = false }: Props) {
   const openFromHover = () => {
     if (!desktopMQ.current?.matches) return;
     cancelClose();
+    openedByScroll.current = false;
     if (!openRef.current) {
       openedByHover.current = true;
       setMenuOpen(true);
@@ -272,16 +292,22 @@ export function Header({ waiting = false }: Props) {
       ref={head}
       className={`header${open ? " open" : ""}${solid ? " solid" : ""}`}
       inert={waiting}
+      onFocusCapture={() => {
+        cancelClose();
+        openedByScroll.current = false;
+      }}
       onBlur={handleBlur}
       onMouseLeave={() => {
+        pointerInside.current = false;
         suppressHoverUntilLeave.current = false;
-        if (desktopMQ.current?.matches) armClose();
+        if (desktopMQ.current?.matches) armClose(600);
       }}
     >
       <div
         className="scrim"
         aria-hidden="true"
         onClick={() => {
+          cancelClose();
           suppressHoverUntilLeave.current = false;
           setMenuOpen(false);
         }}
@@ -291,13 +317,16 @@ export function Header({ waiting = false }: Props) {
         className="nav-shell"
         aria-label="Navigasi utama"
         onMouseEnter={() => {
+          pointerInside.current = true;
           suppressHoverUntilLeave.current = false;
           openFromHover();
         }}
         onMouseMove={() => {
+          pointerInside.current = true;
           if (!suppressHoverUntilLeave.current) openFromHover();
         }}
         onMouseLeave={() => {
+          pointerInside.current = false;
           suppressHoverUntilLeave.current = false;
         }}
       >
@@ -313,11 +342,13 @@ export function Header({ waiting = false }: Props) {
               cancelClose();
               if (e.detail > 0 && openedByHover.current && openRef.current) {
                 openedByHover.current = false;
+                openedByScroll.current = false;
                 suppressHoverUntilLeave.current = false;
                 return;
               }
               const next = !openRef.current;
               openedByHover.current = false;
+              openedByScroll.current = false;
               suppressHoverUntilLeave.current = !next;
               setMenuOpen(next);
             }}
