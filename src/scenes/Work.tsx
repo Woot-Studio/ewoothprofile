@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { gsap } from "../gsap-setup";
+import { scheduleBelowFold } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 type Project = {
@@ -55,11 +56,12 @@ const PROJECTS: readonly Project[] = [
 export function Work() {
   const root = useRef<HTMLElement>(null);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const section = root.current;
     if (!section) return;
 
-    const mm = gsap.matchMedia();
+    return scheduleBelowFold(2, () => {
+      const mm = gsap.matchMedia();
 
     const mountDesktopTimeline = (cropShift: number) => {
       const slides = [...section.querySelectorAll<HTMLElement>(".wslide")];
@@ -135,7 +137,8 @@ export function Work() {
       mountDesktopTimeline(26),
     );
 
-    return () => mm.revert();
+      return () => mm.revert();
+    });
   }, []);
 
   return (

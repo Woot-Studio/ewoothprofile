@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { gsap, type ScrollTrigger } from "../gsap-setup";
+import { scheduleBelowFold } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 const ITEMS = [
@@ -55,81 +56,83 @@ export function Services() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    const mm = gsap.matchMedia();
+    return scheduleBelowFold(1, () => {
+      const mm = gsap.matchMedia();
 
-    mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-      const layers = [...section.querySelectorAll<HTMLElement>(".slayer")];
-      if (layers.length < 3) return;
+      mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
+        const layers = [...section.querySelectorAll<HTMLElement>(".slayer")];
+        if (layers.length < 3) return;
 
-      syncActive(0);
-      userControlledSplit.current = false;
-      applySplit(80);
-      gsap.set(layers[0], { autoAlpha: 1 });
-      gsap.set(layers[1], { autoAlpha: 0 });
-      gsap.set(layers[2], { autoAlpha: 0 });
+        syncActive(0);
+        userControlledSplit.current = false;
+        applySplit(80);
+        gsap.set(layers[0], { autoAlpha: 1 });
+        gsap.set(layers[1], { autoAlpha: 0 });
+        gsap.set(layers[2], { autoAlpha: 0 });
 
-      const tl = gsap.timeline({
-        scrollTrigger: {
-          trigger: section,
-          start: "top top",
-          end: "+=270%",
-          pin: true,
-          scrub: 1,
-          refreshPriority: 3,
-          snap: { snapTo: 1 / 2, duration: 0.35, ease: "power2.inOut" },
-          onUpdate: (self) => {
-            if (self.progress < 0.6) userControlledSplit.current = false;
-            syncActive(Math.min(ITEMS.length - 1, Math.floor(self.progress * ITEMS.length)));
+        const tl = gsap.timeline({
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "+=270%",
+            pin: true,
+            scrub: 1,
+            refreshPriority: 3,
+            snap: { snapTo: 1 / 2, duration: 0.35, ease: "power2.inOut" },
+            onUpdate: (self) => {
+              if (self.progress < 0.6) userControlledSplit.current = false;
+              syncActive(Math.min(ITEMS.length - 1, Math.floor(self.progress * ITEMS.length)));
+            },
           },
-        },
+        });
+        stRef.current = tl.scrollTrigger ?? null;
+
+        tl.to(layers[1], { autoAlpha: 1, duration: 0.08 }, 0.3);
+        tl.to(layers[0], { autoAlpha: 0, duration: 0.08 }, 0.3);
+        tl.to(layers[2], { autoAlpha: 1, duration: 0.08 }, 0.64);
+        tl.to(layers[1], { autoAlpha: 0, duration: 0.08 }, 0.64);
+
+        const splitProxy = { v: 80 };
+        tl.to(
+          splitProxy,
+          {
+            v: 20,
+            duration: 0.3,
+            ease: "none",
+            onUpdate: () => {
+              if (userControlledSplit.current) return;
+              const rounded = Math.round(splitProxy.v);
+              if (rounded !== Math.round(splitRef.current)) {
+                applySplit(splitProxy.v);
+              } else if (redesignRef.current) {
+                redesignRef.current.style.setProperty("--split", `${splitProxy.v.toFixed(1)}%`);
+              }
+            },
+          },
+          0.66,
+        );
+
+        const unregister = registerShot("s6", () => {
+          const st = tl.scrollTrigger;
+          if (st) window.scrollTo(0, st.end);
+        });
+
+        return () => {
+          stRef.current = null;
+          unregister?.();
+        };
       });
-      stRef.current = tl.scrollTrigger ?? null;
 
-      tl.to(layers[1], { autoAlpha: 1, duration: 0.08 }, 0.3);
-      tl.to(layers[0], { autoAlpha: 0, duration: 0.08 }, 0.3);
-      tl.to(layers[2], { autoAlpha: 1, duration: 0.08 }, 0.64);
-      tl.to(layers[1], { autoAlpha: 0, duration: 0.08 }, 0.64);
-
-      const splitProxy = { v: 80 };
-      tl.to(
-        splitProxy,
-        {
-          v: 20,
-          duration: 0.3,
-          ease: "none",
-          onUpdate: () => {
-            if (userControlledSplit.current) return;
-            const rounded = Math.round(splitProxy.v);
-            if (rounded !== Math.round(splitRef.current)) {
-              applySplit(splitProxy.v);
-            } else if (redesignRef.current) {
-              redesignRef.current.style.setProperty("--split", `${splitProxy.v.toFixed(1)}%`);
-            }
-          },
-        },
-        0.66,
-      );
-
-      const unregister = registerShot("s6", () => {
-        const st = tl.scrollTrigger;
-        if (st) window.scrollTo(0, st.end);
+      mm.add("(max-width: 767px), (prefers-reduced-motion: reduce)", () => {
+        stRef.current = null;
+        applySplit(50);
       });
 
       return () => {
         stRef.current = null;
-        unregister?.();
+        mm.revert();
       };
     });
-
-    mm.add("(max-width: 767px), (prefers-reduced-motion: reduce)", () => {
-      stRef.current = null;
-      applySplit(50);
-    });
-
-    return () => {
-      stRef.current = null;
-      mm.revert();
-    };
   }, []);
 
   const selectService = (index: number) => {

@@ -168,16 +168,24 @@ export function Hero() {
           };
         });
 
+        // Keep left/top fixed at assembled slot origin and animate position via GPU-composited x/y.
         tiles.forEach((tile, i) => {
           const sc = SCATTER[ORDER[i]];
+          const slot = slots[i];
+          const startLeft = sc.x * stageRect.width - (browserRect.left - stageRect.left);
+          const startTop = sc.y * stageRect.height - (browserRect.top - stageRect.top);
           gsap.set(tile, {
             position: "absolute",
-            left: sc.x * stageRect.width - (browserRect.left - stageRect.left),
-            top: sc.y * stageRect.height - (browserRect.top - stageRect.top),
+            left: slot.left,
+            top: slot.top,
+            x: startLeft - slot.left,
+            y: startTop - slot.top,
             width: sc.w * k,
             height: sc.h * k,
             rotation: sc.r,
             zIndex: 5,
+            contain: "layout style",
+            force3D: true,
           });
         });
 
@@ -185,12 +193,13 @@ export function Hero() {
         const startCopyX = targetCopyLeft - (copyRect.left - stageRect.left);
 
         browser.style.setProperty("--skin", "0");
-        gsap.set(chrome, { autoAlpha: 0 });
+        gsap.set(chrome, { autoAlpha: 0, force3D: true });
         gsap.set(h1, { color: "#17324A" });
-        gsap.set(copy, { x: startCopyX, y: 36 });
+        gsap.set(copy, { x: startCopyX, y: 36, force3D: true });
 
         const activeTweens = new Set<gsap.core.Tween>();
         let drags: DragHandle[] = [];
+        let draggableRequested = false;
         let cancelled = false;
         let visible = true;
         let interactive = true;
@@ -206,6 +215,7 @@ export function Hero() {
               repeat: -1,
               ease: "sine.inOut",
               delay: i * 0.25,
+              force3D: true,
             });
           })
           .filter((tw): tw is gsap.core.Tween => tw !== null);
@@ -220,23 +230,6 @@ export function Hero() {
           };
         });
 
-        const syncInteractive = (progress: number) => {
-          const next = progress < 0.04 && visible && !document.hidden;
-          if (next === interactive) return;
-          interactive = next;
-          if (interactive) {
-            drags.forEach((d) => d.enable());
-            drifts.forEach((d) => d.resume());
-          } else {
-            drifts.forEach((d) => d.pause());
-            drags.forEach((d) => d.disable());
-            quicks.forEach((q) => {
-              q.repelled = false;
-              gsap.set(q.el, { x: 0, y: 0 });
-            });
-          }
-        };
-
         let raf = 0;
         let px = -9999;
         let py = -9999;
@@ -247,6 +240,7 @@ export function Hero() {
         const chars = [...h1.querySelectorAll<HTMLElement>(".ch")];
         const weights = chars.map(() => 800);
         const writtenWeights = chars.map(() => 800);
+        let charsModified = false;
 
         // Cache character centers using transform-invariant layout offsets relative to copy.
         const charOffsets = chars.map((ch) => {
@@ -263,6 +257,37 @@ export function Hero() {
             dy: oy + ch.offsetHeight / 2,
           };
         });
+
+        const resetCharsToBold = () => {
+          if (!charsModified) return;
+          charsModified = false;
+          for (let i = 0; i < chars.length; i += 1) {
+            if (writtenWeights[i] !== 800) {
+              weights[i] = 800;
+              writtenWeights[i] = 800;
+              chars[i].style.fontVariationSettings = "";
+            }
+          }
+        };
+
+        const syncInteractive = (progress: number) => {
+          const next = progress < 0.04 && visible && !document.hidden;
+          if (next === interactive) return;
+          interactive = next;
+          section.classList.toggle("hero-scrubbed", !interactive);
+          if (interactive) {
+            drags.forEach((d) => d.enable());
+            drifts.forEach((d) => d.resume());
+          } else {
+            drifts.forEach((d) => d.pause());
+            drags.forEach((d) => d.disable());
+            quicks.forEach((q) => {
+              q.repelled = false;
+              gsap.set(q.el, { x: 0, y: 0 });
+            });
+            resetCharsToBold();
+          }
+        };
 
         const resetLogoEyes = () => {
           document.querySelectorAll<SVGGElement>(".logo-eye").forEach((eye) => {
@@ -304,11 +329,15 @@ export function Hero() {
           const p = tl.progress();
           syncInteractive(p);
 
+          // Pause variable-font & tile repulsion loops during scroll scrub (p >= 0.04).
+          if (!interactive) return;
+
           let keepRunning = false;
 
-          if (pointerActive || scrollDirty || writtenWeights.some((w) => w < 799.8)) {
+          if (pointerActive || scrollDirty || charsModified) {
             scrollDirty = false;
             const cr = copy.getBoundingClientRect();
+            let anyNonBold = false;
             for (let i = 0; i < chars.length; i += 1) {
               const cx = cr.left + charOffsets[i].dx;
               const cy = cr.top + charOffsets[i].dy;
@@ -323,12 +352,15 @@ export function Hero() {
               }
               if (Math.abs(weights[i] - writtenWeights[i]) >= 0.2) {
                 writtenWeights[i] = weights[i];
-                chars[i].style.fontVariationSettings = `"wght" ${weights[i].toFixed(1)}`;
+                chars[i].style.fontVariationSettings =
+                  weights[i] >= 799.8 ? "" : `"wght" ${weights[i].toFixed(1)}`;
               }
+              if (writtenWeights[i] < 799.8) anyNonBold = true;
             }
+            charsModified = anyNonBold;
           }
 
-          if (interactive && (pointerActive || quicks.some((q) => q.repelled))) {
+          if (pointerActive || quicks.some((q) => q.repelled)) {
             const tileRects = pointerActive ? tiles.map((tile) => tile.getBoundingClientRect()) : [];
             for (let i = 0; i < tiles.length; i += 1) {
               const drag = drags[i];
@@ -380,7 +412,7 @@ export function Hero() {
             onUpdate: (self) => {
               browser.style.setProperty("--skin", self.progress.toFixed(3));
               syncInteractive(self.progress);
-              if (pointerActive) {
+              if (pointerActive && self.progress < 0.04) {
                 scrollDirty = true;
                 scheduleFrame();
               }
@@ -389,8 +421,9 @@ export function Hero() {
               syncInteractive(1);
             },
             onEnterBack: () => {
-              syncInteractive(tl.progress());
-              if (pointerActive) {
+              const p = tl.progress();
+              syncInteractive(p);
+              if (pointerActive && p < 0.04) {
                 scrollDirty = true;
                 scheduleFrame();
               }
@@ -398,7 +431,7 @@ export function Hero() {
           },
         });
 
-        tl.to(copy, { x: 0, y: 0, duration: 1 }, 0);
+        tl.to(copy, { x: 0, y: 0, duration: 1, force3D: true }, 0);
         tl.to(h1, { color: SCROLLED_H1_COLOR, duration: 1 }, 0);
         tl.to([body, ctas], { autoAlpha: 0, duration: 0.55 }, 0);
         tl.to(chrome, { autoAlpha: 1, duration: 0.7 }, 0.15);
@@ -408,50 +441,66 @@ export function Hero() {
           tl.to(
             tile,
             {
-              left: slot.left,
-              top: slot.top,
+              x: 0,
+              y: 0,
               width: slot.width,
               height: slot.height,
               rotation: 0,
               duration: 1,
+              force3D: true,
             },
             0,
           );
         });
 
-        // Lazy-load Draggable only for desktop motion-enabled sessions.
-        void import("gsap/Draggable")
-          .then(({ Draggable }) => {
-            if (cancelled) return;
-            gsap.registerPlugin(Draggable);
-            drags = tiles
-              .map((tile) => {
-                const handle = tile.querySelector<HTMLElement>(".tile-drag");
-                if (!handle) return null;
-                const [d] = Draggable.create(handle, {
-                  type: "x,y",
-                  bounds: stage,
-                  onRelease() {
-                    const tw = gsap.to(handle, {
-                      x: 0,
-                      y: 0,
-                      duration: 0.55,
-                      ease: "back.out(1.7)",
-                      onComplete: () => {
-                        activeTweens.delete(tw);
-                      },
-                    });
-                    activeTweens.add(tw);
-                  },
-                });
-                if (!interactive) d.disable();
-                return d as DragHandle;
-              })
-              .filter((d): d is DragHandle => d !== null);
-          })
-          .catch(() => {
-            // Gracefully degrade if Draggable chunk fails to load.
-          });
+        // Defer Draggable chunk load until first pointer interaction inside #beranda.
+        const detachDragTriggers = () => {
+          section.removeEventListener("pointerenter", ensureDraggable);
+          section.removeEventListener("pointermove", ensureDraggable);
+          section.removeEventListener("pointerdown", ensureDraggable);
+        };
+
+        const ensureDraggable = () => {
+          if (draggableRequested || cancelled) return;
+          draggableRequested = true;
+          detachDragTriggers();
+          void import("gsap/Draggable")
+            .then(({ Draggable }) => {
+              if (cancelled) return;
+              gsap.registerPlugin(Draggable);
+              drags = tiles
+                .map((tile) => {
+                  const handle = tile.querySelector<HTMLElement>(".tile-drag");
+                  if (!handle) return null;
+                  const [d] = Draggable.create(handle, {
+                    type: "x,y",
+                    bounds: stage,
+                    onRelease() {
+                      const tw = gsap.to(handle, {
+                        x: 0,
+                        y: 0,
+                        duration: 0.55,
+                        ease: "back.out(1.7)",
+                        onComplete: () => {
+                          activeTweens.delete(tw);
+                        },
+                      });
+                      activeTweens.add(tw);
+                    },
+                  });
+                  if (!interactive) d.disable();
+                  return d as DragHandle;
+                })
+                .filter((d): d is DragHandle => d !== null);
+            })
+            .catch(() => {
+              // Gracefully degrade if Draggable chunk fails to load.
+            });
+        };
+
+        section.addEventListener("pointerenter", ensureDraggable, { passive: true });
+        section.addEventListener("pointermove", ensureDraggable, { passive: true });
+        section.addEventListener("pointerdown", ensureDraggable, { passive: true });
 
         const onVisibility = () => {
           if (document.hidden) {
@@ -461,7 +510,7 @@ export function Hero() {
             }
           }
           syncInteractive(tl.progress());
-          if (!document.hidden && visible && pointerActive) {
+          if (!document.hidden && visible && pointerActive && interactive) {
             scheduleFrame();
           }
         };
@@ -473,7 +522,7 @@ export function Hero() {
             raf = 0;
           }
           syncInteractive(tl.progress());
-          if (visible && pointerActive) {
+          if (visible && pointerActive && interactive) {
             scheduleFrame();
           }
         });
@@ -523,6 +572,8 @@ export function Hero() {
 
         return () => {
           cancelled = true;
+          detachDragTriggers();
+          section.classList.remove("hero-scrubbed");
           unregisterShot();
           if (raf) window.cancelAnimationFrame(raf);
           observer.disconnect();
@@ -595,8 +646,14 @@ export function Hero() {
             position: "absolute",
             gridArea: "auto",
             zIndex: 2,
+            left: slots[i].left,
+            top: slots[i].top,
+            x: start[i].left - slots[i].left,
+            y: start[i].top - slots[i].top,
+            width: start[i].width,
+            height: start[i].height,
             rotation: MOBILE_ROTS[i],
-            ...start[i],
+            force3D: true,
           });
         });
         browser.style.setProperty("--skin", "0");
@@ -612,6 +669,7 @@ export function Hero() {
               yoyo: true,
               repeat: -1,
               ease: "sine.inOut",
+              force3D: true,
             });
           })
           .filter((tw): tw is gsap.core.Tween => tw !== null);
@@ -641,7 +699,19 @@ export function Hero() {
         tl.to(h1, { color: SCROLLED_H1_COLOR, duration: 1 }, 0);
         tl.to([body, ctas], { autoAlpha: 0, height: 0, marginTop: 0, duration: 0.22 }, 0);
         tiles.forEach((tile, i) => {
-          tl.to(tile, { ...slots[i], rotation: 0, duration: 1 }, 0);
+          tl.to(
+            tile,
+            {
+              x: 0,
+              y: 0,
+              width: slots[i].width,
+              height: slots[i].height,
+              rotation: 0,
+              duration: 1,
+              force3D: true,
+            },
+            0,
+          );
         });
 
         const onVisibility = () => {

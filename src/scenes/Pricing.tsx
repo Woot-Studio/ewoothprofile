@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { gsap, ScrollTrigger } from "../gsap-setup";
+import { scheduleBelowFold } from "../scheduleScene";
 import { registerShot, planWhatsApp } from "../shots";
 
 const PLANS = [
@@ -33,70 +34,72 @@ export function Pricing() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    const cards = [...section.querySelectorAll<HTMLElement>(".hanger")];
-    const mm = gsap.matchMedia();
-    mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-      const delayed: gsap.core.Tween[] = [];
-      const activeTweens = new Set<gsap.core.Tween>();
+    return scheduleBelowFold(2, () => {
+      const cards = [...section.querySelectorAll<HTMLElement>(".hanger")];
+      const mm = gsap.matchMedia();
+      mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
+        const delayed: gsap.core.Tween[] = [];
+        const activeTweens = new Set<gsap.core.Tween>();
 
-      const track = (tween: gsap.core.Tween) => {
-        activeTweens.add(tween);
-        tween.eventCallback("onComplete", () => activeTweens.delete(tween));
-        return tween;
-      };
+        const track = (tween: gsap.core.Tween) => {
+          activeTweens.add(tween);
+          tween.eventCallback("onComplete", () => activeTweens.delete(tween));
+          return tween;
+        };
 
-      const shake = (card: HTMLElement) => {
-        track(
-          gsap.fromTo(
-            card,
-            { rotation: -1.8 },
-            { rotation: 0, duration: 0.38, ease: "power2.out", overwrite: "auto", transformOrigin: "top center" },
-          ),
-        );
-      };
+        const shake = (card: HTMLElement) => {
+          track(
+            gsap.fromTo(
+              card,
+              { rotation: -1.8 },
+              { rotation: 0, duration: 0.38, ease: "power2.out", overwrite: "auto", transformOrigin: "top center" },
+            ),
+          );
+        };
 
-      const st = ScrollTrigger.create({
-        trigger: section,
-        start: "top 70%",
-        once: true,
-        refreshPriority: 2,
-        onEnter: () => {
-          cards.forEach((card, i) => {
-            delayed.push(gsap.delayedCall(i * 0.07, () => shake(card)));
-          });
-        },
-      });
+        const st = ScrollTrigger.create({
+          trigger: section,
+          start: "top 70%",
+          once: true,
+          refreshPriority: 2,
+          onEnter: () => {
+            cards.forEach((card, i) => {
+              delayed.push(gsap.delayedCall(i * 0.07, () => shake(card)));
+            });
+          },
+        });
 
-      const enter = (card: HTMLElement) => () => shake(card);
-      const leave = (card: HTMLElement) => () => {
-        track(gsap.to(card, { rotation: 0, y: 0, duration: 0.2, ease: "power2.out", overwrite: "auto" }));
-      };
-      const offs = cards.map((card) => {
-        const on = enter(card);
-        const off = leave(card);
-        card.addEventListener("pointerenter", on);
-        card.addEventListener("pointerleave", off);
+        const enter = (card: HTMLElement) => () => shake(card);
+        const leave = (card: HTMLElement) => () => {
+          track(gsap.to(card, { rotation: 0, y: 0, duration: 0.2, ease: "power2.out", overwrite: "auto" }));
+        };
+        const offs = cards.map((card) => {
+          const on = enter(card);
+          const off = leave(card);
+          card.addEventListener("pointerenter", on);
+          card.addEventListener("pointerleave", off);
+          return () => {
+            card.removeEventListener("pointerenter", on);
+            card.removeEventListener("pointerleave", off);
+          };
+        });
+
+        const unregister = registerShot("s7", () => {
+          gsap.set(cards, { rotation: 0, y: 0 });
+          window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY - 10);
+        });
+
         return () => {
-          card.removeEventListener("pointerenter", on);
-          card.removeEventListener("pointerleave", off);
+          unregister?.();
+          st.kill();
+          delayed.forEach((dc) => dc.kill());
+          activeTweens.forEach((t) => t.kill());
+          activeTweens.clear();
+          offs.forEach((fn) => fn());
         };
       });
-
-      const unregister = registerShot("s7", () => {
-        gsap.set(cards, { rotation: 0, y: 0 });
-        window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY - 10);
-      });
-
-      return () => {
-        unregister?.();
-        st.kill();
-        delayed.forEach((dc) => dc.kill());
-        activeTweens.forEach((t) => t.kill());
-        activeTweens.clear();
-        offs.forEach((fn) => fn());
-      };
+      return () => mm.revert();
     });
-    return () => mm.revert();
   }, []);
 
   return (

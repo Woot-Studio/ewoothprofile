@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { gsap, ScrollTrigger } from "../gsap-setup";
+import { scheduleBelowFold } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 const DESKTOP = [
@@ -35,7 +36,7 @@ function fitMobile(s: (typeof MOBILE)[number]) {
 export function Devices() {
   const root = useRef<HTMLElement>(null);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const section = root.current;
     if (!section) return;
 
@@ -47,7 +48,8 @@ export function Devices() {
     const dots = [...section.querySelectorAll<HTMLElement>(".device-steps i")];
     if (!frame || !col || !base || !stand || !label) return;
 
-    const mm = gsap.matchMedia();
+    return scheduleBelowFold(0, () => {
+      const mm = gsap.matchMedia();
 
     mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
       let current = -1;
@@ -218,7 +220,8 @@ export function Devices() {
       };
     });
 
-    return () => mm.revert();
+      return () => mm.revert();
+    });
   }, []);
 
   return (

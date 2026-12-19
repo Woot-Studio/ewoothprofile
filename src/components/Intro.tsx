@@ -11,7 +11,6 @@ type Placement = {
   x: number;
   y: number;
   scale: number;
-  cy: number;
 };
 
 function readIntroSeen(): boolean {
@@ -68,19 +67,21 @@ export function Intro({ onDone }: Props) {
       const lr = logo.getBoundingClientRect();
       const br = btn?.getBoundingClientRect();
       if (!br || lr.width <= 0) {
-        cachedPlace = { x: 0, y: -window.innerHeight * 0.36, scale: 40 / logoSize, cy: 40 };
+        cachedPlace = { x: 0, y: -window.innerHeight * 0.36, scale: 40 / logoSize };
         return cachedPlace;
       }
       cachedPlace = {
         x: br.left + br.width / 2 - (lr.left + lr.width / 2),
         y: br.top + br.height / 2 - (lr.top + lr.height / 2),
         scale: br.width / lr.width,
-        cy: br.top + br.height / 2,
       };
       return cachedPlace;
     };
 
     const ctx = gsap.context(() => {
+      // Disable software clip-path mask and fade via GPU-composited opacity instead.
+      gsap.set(shade, { clipPath: "none", force3D: true });
+
       const tl = gsap.timeline({
         onComplete: () => {
           markIntroSeen();
@@ -95,65 +96,73 @@ export function Intro({ onDone }: Props) {
               rotation: 14,
               yoyo: true,
               repeat: -1,
-              duration: 0.7,
+              duration: 0.45,
               ease: "sine.inOut",
               svgOrigin: "166 275",
             })
           : null;
 
+      const countDur = revisited ? 0.3 : 0.65;
+      const hold = revisited ? 0.04 : 0.06;
+      const morphDur = revisited ? 0.4 : 0.5;
+      const morphAt = revisited ? 0.05 : countDur;
+
       const counter = { n: 0 };
+      let lastInt = -1;
       if (!revisited) {
         tl.to(
           counter,
           {
             n: 100,
-            duration: 1.35,
+            duration: countDur,
             ease: "power1.inOut",
             onUpdate: () => {
-              count.textContent = String(Math.round(counter.n)).padStart(3, "0");
-              bar.style.transform = `scaleX(${counter.n / 100})`;
+              const v = Math.round(counter.n);
+              if (v !== lastInt) {
+                lastInt = v;
+                count.textContent = String(v).padStart(3, "0");
+              }
+              bar.style.transform = `scaleX(${(counter.n / 100).toFixed(4)})`;
             },
           },
           0,
         );
       }
 
-      const morphAt = revisited ? 0.05 : 1.45;
       tl.add(() => {
         swing?.kill();
       }, morphAt);
       if (tag) {
-        tl.to(tag, { rotation: 0, duration: 0.3, ease: "back.out(2)", svgOrigin: "166 275" }, morphAt);
+        tl.to(tag, { rotation: 0, duration: 0.25, ease: "back.out(2)", svgOrigin: "166 275" }, morphAt);
       }
       if (meter && !revisited) {
-        tl.to(meter, { autoAlpha: 0, duration: 0.15 }, morphAt);
+        tl.to(meter, { autoAlpha: 0, duration: 0.12 }, morphAt);
       }
 
+      const morphStart = morphAt + hold;
       tl.to(
         logo,
         {
           x: () => getPlace().x,
           y: () => getPlace().y,
           scale: () => getPlace().scale,
-          duration: revisited ? 0.4 : 0.7,
+          duration: morphDur,
           ease: "expo.inOut",
+          force3D: true,
         },
-        morphAt + 0.12,
+        morphStart,
       );
       tl.to(
         shade,
         {
-          clipPath: () => `circle(0px at 50% ${getPlace().cy}px)`,
-          duration: revisited ? 0.4 : 0.7,
-          ease: "expo.inOut",
+          opacity: 0,
+          duration: morphDur,
+          ease: "power2.inOut",
+          force3D: true,
         },
-        morphAt + 0.12,
+        morphStart,
       );
-      tl.call(
-        () => setLogoLight(false),
-        undefined,
-        morphAt + (revisited ? 0.4 : 0.68),
-      );
+      tl.call(() => setLogoLight(false), undefined, morphStart + morphDur * 0.82);
 
       const isDesktop = window.matchMedia("(min-width: 768px)").matches;
       const lineSelector = isDesktop ? "#beranda h1 .desk-lines .ln" : "#beranda h1 .mob-lines .ln";
@@ -161,8 +170,8 @@ export function Intro({ onDone }: Props) {
       if (lines.length > 0) {
         tl.from(
           lines,
-          { y: 40, autoAlpha: 0, stagger: 0.08, duration: 0.6, ease: "power3.out" },
-          morphAt + 0.55,
+          { y: 28, autoAlpha: 0, stagger: 0.06, duration: 0.42, ease: "power3.out", force3D: true },
+          morphStart + 0.1,
         );
       }
     }, el);

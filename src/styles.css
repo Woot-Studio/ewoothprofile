@@ -130,7 +130,7 @@ main[tabindex="-1"]:focus {
 .logo svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .logo.light path { fill: #fff !important; }
 .logo-btn.waiting { opacity: 0; }
-.ch { display: inline-block; font-variation-settings: "wght" 800; }
+.ch { display: inline-block; font-variation-settings: "wght" 800; text-rendering: optimizeSpeed; }
 
 /* Header */
 .header {
@@ -260,7 +260,7 @@ main[tabindex="-1"]:focus {
   position: absolute;
   inset: 0;
   background: var(--navy);
-  clip-path: circle(150% at 50% 50%);
+  will-change: opacity;
 }
 .intro-logo {
   position: absolute;
@@ -1199,6 +1199,12 @@ main[tabindex="-1"]:focus {
   .contact-list { flex-direction: column; gap: 16px; }
 }
 
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .tile-drag { cursor: grab; }
+  .tile-drag:active { cursor: grabbing; }
+  .hero.hero-scrubbed .tile-drag { cursor: auto; }
+}
+
 @media (max-width: 360px) {
   .stop b { font-size: 12.5px; }
   .mc-preview { padding: 7px 6px; }
@@ -1208,6 +1214,13 @@ main[tabindex="-1"]:focus {
   .art-mini strong { font-size: 11px; }
   .art-price { padding: 8px 10px; }
   .art-price strong { font-size: 19px; }
+}
+
+@media (max-width: 359px) {
+  .art-mini { padding: 6px 8px; gap: 2px; }
+  .art-mini small { font-size: 9px; line-height: 1.15; }
+  .art-mini strong { font-size: 10px; line-height: 1.1; }
+  .art-mini .pill-dot { width: 38px; height: 7px; }
 }
 
 @media (max-width: 1024px) and (min-width: 768px) {

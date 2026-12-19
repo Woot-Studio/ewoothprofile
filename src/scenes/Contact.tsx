@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { gsap } from "../gsap-setup";
 import { Logo } from "../components/Logo";
+import { scheduleBelowFold } from "../scheduleScene";
 import { MAIL, registerShot, WA } from "../shots";
 
 export function Contact() {
@@ -9,64 +10,66 @@ export function Contact() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    const mm = gsap.matchMedia();
+    return scheduleBelowFold(2, () => {
+      const mm = gsap.matchMedia();
 
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
-      const logo = section.querySelector<HTMLElement>(".contact-logo");
-      const bits = section.querySelectorAll<HTMLElement>(".rise");
-      const wa = section.querySelector<HTMLElement>(".cta-wa");
-      let elasticTween: gsap.core.Tween | null = null;
-      let swingTween: gsap.core.Tween | null = null;
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        const logo = section.querySelector<HTMLElement>(".contact-logo");
+        const bits = section.querySelectorAll<HTMLElement>(".rise");
+        const wa = section.querySelector<HTMLElement>(".cta-wa");
+        let elasticTween: gsap.core.Tween | null = null;
+        let swingTween: gsap.core.Tween | null = null;
 
-      const tl = gsap.timeline({
-        paused: true,
-        scrollTrigger: {
-          trigger: section,
-          start: "top 68%",
-          toggleActions: "play none none reverse",
-          refreshPriority: 0,
-        },
+        const tl = gsap.timeline({
+          paused: true,
+          scrollTrigger: {
+            trigger: section,
+            start: "top 68%",
+            toggleActions: "play none none reverse",
+            refreshPriority: 0,
+          },
+        });
+        if (logo) tl.from(logo, { y: -70, scale: 0.28, autoAlpha: 0, duration: 0.9, ease: "expo.inOut" });
+        tl.from(bits, { y: 24, autoAlpha: 0, stagger: 0.06, duration: 0.45, ease: "power3.out" }, 0.28);
+        tl.add(() => {
+          if (tl.reversed()) return;
+          const tag = section.querySelector(".logo-tag");
+          if (!tag) return;
+          elasticTween?.kill();
+          elasticTween = gsap.fromTo(
+            tag,
+            { rotation: 10, svgOrigin: "166 275" },
+            { rotation: 0, duration: 1.1, ease: "elastic.out(1, 0.45)", svgOrigin: "166 275" },
+          );
+        }, 0.85);
+
+        const swing = () => {
+          const tag = section.querySelector(".logo-tag");
+          if (!tag) return;
+          swingTween?.kill();
+          swingTween = gsap.fromTo(
+            tag,
+            { rotation: -12, svgOrigin: "166 275" },
+            { rotation: 0, duration: 0.5, ease: "back.out(1.7)", svgOrigin: "166 275" },
+          );
+        };
+        wa?.addEventListener("pointerenter", swing);
+
+        const unregister = registerShot("s9", () => {
+          tl.progress(1).pause();
+          window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY);
+        });
+
+        return () => {
+          unregister?.();
+          wa?.removeEventListener("pointerenter", swing);
+          elasticTween?.kill();
+          swingTween?.kill();
+        };
       });
-      if (logo) tl.from(logo, { y: -70, scale: 0.28, autoAlpha: 0, duration: 0.9, ease: "expo.inOut" });
-      tl.from(bits, { y: 24, autoAlpha: 0, stagger: 0.06, duration: 0.45, ease: "power3.out" }, 0.28);
-      tl.add(() => {
-        if (tl.reversed()) return;
-        const tag = section.querySelector(".logo-tag");
-        if (!tag) return;
-        elasticTween?.kill();
-        elasticTween = gsap.fromTo(
-          tag,
-          { rotation: 10, svgOrigin: "166 275" },
-          { rotation: 0, duration: 1.1, ease: "elastic.out(1, 0.45)", svgOrigin: "166 275" },
-        );
-      }, 0.85);
 
-      const swing = () => {
-        const tag = section.querySelector(".logo-tag");
-        if (!tag) return;
-        swingTween?.kill();
-        swingTween = gsap.fromTo(
-          tag,
-          { rotation: -12, svgOrigin: "166 275" },
-          { rotation: 0, duration: 0.5, ease: "back.out(1.7)", svgOrigin: "166 275" },
-        );
-      };
-      wa?.addEventListener("pointerenter", swing);
-
-      const unregister = registerShot("s9", () => {
-        tl.progress(1).pause();
-        window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY);
-      });
-
-      return () => {
-        unregister?.();
-        wa?.removeEventListener("pointerenter", swing);
-        elasticTween?.kill();
-        swingTween?.kill();
-      };
+      return () => mm.revert();
     });
-
-    return () => mm.revert();
   }, []);
 
   return (

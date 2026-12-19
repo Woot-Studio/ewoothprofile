@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { gsap } from "../gsap-setup";
+import { scheduleBelowFold } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 const STOPS = [
@@ -19,10 +20,12 @@ const BRIEF_FIELDS = [
 export function Progress() {
   const root = useRef<HTMLElement>(null);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const section = root.current;
     if (!section) return;
-    const mm = gsap.matchMedia();
+
+    return scheduleBelowFold(0, () => {
+      const mm = gsap.matchMedia();
 
     mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
       const panels = section.querySelector<HTMLElement>(".panels");
@@ -112,7 +115,8 @@ export function Progress() {
       };
     });
 
-    return () => mm.revert();
+      return () => mm.revert();
+    });
   }, []);
 
   return (

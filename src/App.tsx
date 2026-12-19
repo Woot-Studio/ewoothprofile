@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useState } from "react";
-import { ScrollTrigger } from "./gsap-setup";
-import { prefersReducedMotion, runShot, skipIntro } from "./shots";
+import { useCallback, useEffect, useState } from "react";
+import { requestRefresh } from "./scheduleScene";
+import { prefersReducedMotion, shot, skipIntro } from "./shots";
 import { Header } from "./components/Header";
 import { Intro } from "./components/Intro";
 import { Hero } from "./scenes/Hero";
@@ -16,31 +16,22 @@ export function App() {
   const [introDone, setIntroDone] = useState(() => skipIntro || prefersReducedMotion());
   const handleIntroDone = useCallback(() => setIntroDone(true), []);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     let disposed = false;
-    let rafId = 0;
-
-    const flush = () => {
-      rafId = 0;
+    const onReady = () => {
       if (disposed) return;
-      ScrollTrigger.sort();
-      ScrollTrigger.refresh();
-      runShot();
+      requestRefresh();
     };
 
-    const schedule = () => {
-      if (disposed || rafId) return;
-      rafId = window.requestAnimationFrame(flush);
-    };
-
-    flush();
-    document.fonts?.ready.then(schedule);
-    window.addEventListener("load", schedule);
+    if (shot) {
+      requestRefresh();
+    }
+    document.fonts?.ready.then(onReady);
+    window.addEventListener("load", onReady, { once: true });
 
     return () => {
       disposed = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener("load", schedule);
+      window.removeEventListener("load", onReady);
     };
   }, []);
 
