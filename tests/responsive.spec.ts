@@ -28,9 +28,15 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
       const page = await context.newPage();
 
       await page.goto("/?nointro=1", { waitUntil: "networkidle" });
+      if (!isMobileVp) {
+        await page.waitForFunction(
+          () => document.querySelector(".hero")?.classList.contains("hero-ready"),
+          { timeout: 10000 },
+        );
+      }
       await page.waitForTimeout(300);
 
-      // 1. Hero checks + initial overflow
+      // 1. Hero checks + initial overflow + desktop CTA hit-testing
       const heroCheck = await page.evaluate(() => {
         const iw = window.innerWidth;
         const sw = document.documentElement.scrollWidth;
@@ -38,6 +44,18 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
         const ctasRect = document.querySelector<HTMLElement>(".hero-ctas")!.getBoundingClientRect();
         const mini = document.querySelector<HTMLElement>(".art-mini")!;
         const wa = document.querySelector<HTMLElement>(".art-wa")!;
+        const preTiles = [...document.querySelectorAll<HTMLElement>(".hero .tile")].map((t) => {
+          const r = t.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        });
+        const ctaHits = [...document.querySelectorAll<HTMLAnchorElement>(".hero-ctas a")].map((a) => {
+          const r = a.getBoundingClientRect();
+          const allClear = [0.1, 0.25, 0.5, 0.75, 0.9].every((f) => {
+            const hit = document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2);
+            return hit === a || (hit !== null && a.contains(hit));
+          });
+          return { label: (a.textContent ?? "").trim(), allClear };
+        });
         return {
           iw,
           sw,
@@ -45,6 +63,8 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
           miniClipY: mini.scrollHeight - mini.clientHeight,
           miniClipX: mini.scrollWidth - mini.clientWidth,
           waClipX: wa.scrollWidth - wa.clientWidth,
+          preTiles,
+          ctaHits,
         };
       });
       expect(heroCheck.sw, `Horizontal overflow at Hero (${vp.width}px)`).toBeLessThanOrEqual(heroCheck.iw);
@@ -52,6 +72,35 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
       expect(heroCheck.miniClipY, `.art-mini vertical clip at ${vp.width}px`).toBeLessThanOrEqual(2);
       expect(heroCheck.miniClipX, `.art-mini horizontal clip at ${vp.width}px`).toBeLessThanOrEqual(2);
       expect(heroCheck.waClipX, `.art-wa horizontal clip at ${vp.width}px`).toBeLessThanOrEqual(2);
+      for (const cta of heroCheck.ctaHits) {
+        expect(cta.allClear, `Hero CTA "${cta.label}" occluded at ${vp.width}px`).toBe(true);
+      }
+
+      // 1b. Mobile deferred-GSAP attach must NOT cause a tile geometry jump (regression guard for -12px padding snap)
+      if (isMobileVp) {
+        await page.touchscreen.tap(20, 20);
+        await page.waitForFunction(
+          () => document.querySelector<HTMLElement>(".hero .tile")?.style.position === "absolute",
+          { timeout: 10000 },
+        );
+        const maxTileJumpPx = await page.evaluate((preTiles) => {
+          const post = [...document.querySelectorAll<HTMLElement>(".hero .tile")].map((t) => {
+            const r = t.getBoundingClientRect();
+            return { x: r.x, y: r.y, w: r.width, h: r.height };
+          });
+          return Math.max(
+            ...post.map((pt, i) =>
+              Math.max(
+                Math.abs(pt.x - preTiles[i].x),
+                Math.abs(pt.y - preTiles[i].y),
+                Math.abs(pt.w - preTiles[i].w),
+                Math.abs(pt.h - preTiles[i].h),
+              ),
+            ),
+          );
+        }, heroCheck.preTiles);
+        expect(maxTileJumpPx, `Mobile Hero tiles jumped ${maxTileJumpPx.toFixed(1)}px on GSAP attach at ${vp.width}px`).toBeLessThanOrEqual(1.5);
+      }
 
       // 2. Mobile nav fits inside viewport when opened
       if (isMobileVp) {
@@ -162,6 +211,9 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
         const logoEl = document.querySelector<HTMLElement>(".contact-logo .logo")!;
         const logoRect = logoEl.getBoundingClientRect();
         const footerRect = document.querySelector<HTMLElement>("footer.footer")!.getBoundingClientRect();
+        const contactLinkHeights = [...document.querySelectorAll<HTMLAnchorElement>(".contact-list a")].map(
+          (a) => a.getBoundingClientRect().height,
+        );
         return {
           sw: document.documentElement.scrollWidth,
           iw,
@@ -171,6 +223,7 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
           logoHeight: Math.round(logoRect.height),
           footerWidth: Math.round(footerRect.width),
           footerHeight: Math.round(footerRect.height),
+          contactLinkHeights,
         };
       });
       expect(contactFooterCheck.sw).toBeLessThanOrEqual(contactFooterCheck.iw);
@@ -182,6 +235,11 @@ test.describe("Responsive Layout Across All 11 Target Viewports", () => {
       expect(contactFooterCheck.logoHeight).toBeLessThanOrEqual(180);
       expect(contactFooterCheck.footerWidth).toBeLessThanOrEqual(contactFooterCheck.iw + 1);
       expect(contactFooterCheck.footerHeight).toBeGreaterThan(24);
+      if (isMobileVp) {
+        for (const h of contactFooterCheck.contactLinkHeights) {
+          expect(h, `Mobile .contact-list a touch target < 44px at ${vp.width}px`).toBeGreaterThanOrEqual(44);
+        }
+      }
 
       // 7. Tablet/Desktop Work s8 crop geometry check (768–1024px: .crop.c1 must not overlap .wcopy, .crop.c2 within viewport)
       if (vp.width >= 768 && vp.width <= 1024) {

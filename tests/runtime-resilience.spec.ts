@@ -696,4 +696,168 @@ test.describe("Runtime Resilience, Animations & Reduced Motion", () => {
 
     await context.close();
   });
+
+  test("hover polish regressions: h1 split stability, unclipped tile drag, Contact logo swing, and mobile #portofolio jump", async ({
+    page,
+    isMobile,
+  }) => {
+    await page.goto("/?nointro=1", { waitUntil: "networkidle" });
+
+    if (!isMobile) {
+      await page.waitForFunction(
+        () => document.querySelector(".hero")?.classList.contains("hero-ready"),
+        { timeout: 10000 },
+      );
+
+      // 1. First pointermove lazy splitChars must NOT snap h1 line width (> 1px)
+      const beforeWidths = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".desk-lines .ln")].map((el) => {
+          const rng = document.createRange();
+          rng.selectNodeContents(el);
+          return rng.getBoundingClientRect().width;
+        }),
+      );
+      await page.mouse.move(10, 700);
+      await expect
+        .poll(() => page.locator(".desk-lines .ch").count(), { timeout: 3000 })
+        .toBeGreaterThan(10);
+      const afterWidths = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".desk-lines .ln")].map((el) => {
+          const rng = document.createRange();
+          rng.selectNodeContents(el);
+          return rng.getBoundingClientRect().width;
+        }),
+      );
+      beforeWidths.forEach((w, i) => {
+        expect(Math.abs(afterWidths[i] - w)).toBeLessThanOrEqual(1);
+      });
+
+      // 2. Hero floating tile must have overflow: visible, settle repulsion on hover, and drag unclipped
+      const heroTile = page.locator('.tile[data-id="hero"]');
+      const tileBox = await heroTile.boundingBox();
+      expect(tileBox).not.toBeNull();
+      if (tileBox) {
+        const cx = tileBox.x + tileBox.width / 2;
+        const cy = tileBox.y + tileBox.height / 2;
+        await page.mouse.move(cx, cy, { steps: 6 });
+        // Ensure Draggable chunk finishes attaching after pointer enters #beranda
+        await page.waitForTimeout(450);
+
+        const hoverState = await page.evaluate(() => {
+          const tile = document.querySelector<HTMLElement>('.tile[data-id="hero"]')!;
+          const drag = tile.querySelector<HTMLElement>(".tile-drag")!;
+          const tr = tile.getBoundingClientRect();
+          const dr = drag.getBoundingClientRect();
+          return {
+            tileOverflow: getComputedStyle(tile).overflow,
+            dx: Math.abs(dr.left - tr.left),
+            dy: Math.abs(dr.top - tr.top),
+          };
+        });
+        expect(hoverState.tileOverflow).toBe("visible");
+        expect(hoverState.dx).toBeLessThanOrEqual(2.5);
+        expect(hoverState.dy).toBeLessThanOrEqual(2.5);
+
+        await page.mouse.down();
+        await page.mouse.move(cx - 120, cy + 40, { steps: 8 });
+        const dragDelta = await page.evaluate(() => {
+          const tile = document.querySelector<HTMLElement>('.tile[data-id="hero"]')!;
+          const drag = tile.querySelector<HTMLElement>(".tile-drag")!;
+          const tr = tile.getBoundingClientRect();
+          const dr = drag.getBoundingClientRect();
+          return {
+            tileOverflow: getComputedStyle(tile).overflow,
+            moved: Math.hypot(dr.left - tr.left, dr.top - tr.top),
+          };
+        });
+        await page.mouse.up();
+        expect(dragDelta.tileOverflow).toBe("visible");
+        expect(dragDelta.moved).toBeGreaterThan(75);
+      }
+
+      // 3. Contact .contact-logo hover triggers smooth .logo-tag swing
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+      await expect
+        .poll(() => page.locator(".contact-logo").evaluate((el) => parseFloat(getComputedStyle(el).opacity)), {
+          timeout: 3000,
+        })
+        .toBeGreaterThan(0.98);
+      // Wait for entrance elastic swing to settle before testing hover swing
+      await page.waitForTimeout(1200);
+      await page.mouse.move(10, 400);
+      const logoBox = await page.locator(".contact-logo").boundingBox();
+      expect(logoBox).not.toBeNull();
+      if (logoBox) {
+        const peakPromise = page.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const logo = document.querySelector<HTMLElement>(".contact-logo")!;
+              const tag = logo.querySelector<SVGGElement>(".logo-tag")!;
+              let maxAbsDeg = 0;
+              let start = 0;
+              const step = (ts: number) => {
+                if (!start) start = ts;
+                const m = getComputedStyle(tag).transform.match(/matrix\(([^)]+)\)/);
+                if (m) {
+                  const [a, b] = m[1].split(",").map(Number);
+                  const deg = Math.abs((Math.atan2(b, a) * 180) / Math.PI);
+                  if (deg > maxAbsDeg) maxAbsDeg = deg;
+                }
+                if (ts - start < 500) requestAnimationFrame(step);
+                else resolve(maxAbsDeg);
+              };
+              logo.addEventListener("pointerenter", () => requestAnimationFrame(step), { once: true });
+            }),
+        );
+        await page.mouse.move(logoBox.x + logoBox.width / 2, logoBox.y + logoBox.height / 2, { steps: 4 });
+        const peakDeg = await peakPromise;
+        expect(peakDeg).toBeGreaterThan(4);
+      }
+    } else {
+      // Mobile 1: Hero "Lihat Portofolio" tap BEFORE any scroll must await deferred GSAP & land directly on #portofolio
+      await page.waitForTimeout(300);
+      await page.locator('.hero-ctas a[href="#portofolio"]').tap();
+      await page.waitForFunction(
+        () =>
+          new Promise<boolean>((resolve) => {
+            let lastY = window.scrollY;
+            let stable = 0;
+            const check = () => {
+              const workTop = Math.abs(document.getElementById("portofolio")!.getBoundingClientRect().top);
+              if (Math.abs(window.scrollY - lastY) < 2 && workTop <= 60) {
+                stable += 1;
+                if (stable >= 4) return resolve(true);
+              } else {
+                stable = 0;
+                lastY = window.scrollY;
+              }
+              requestAnimationFrame(check);
+            };
+            requestAnimationFrame(check);
+          }),
+        { timeout: 8000 },
+      );
+      const landed = await page.evaluate(() => ({
+        hash: window.location.hash,
+        workTop: Math.round(document.getElementById("portofolio")!.getBoundingClientRect().top),
+      }));
+      expect(landed.hash).toBe("#portofolio");
+      expect(Math.abs(landed.workTop)).toBeLessThanOrEqual(40);
+
+      // Mobile 2: Touch tap on .popular .btn-plan must NOT leave sticky :hover color leak (@media (hover: hover))
+      await page.evaluate(() => {
+        document.getElementById("harga")?.scrollIntoView({ behavior: "instant" });
+        document
+          .querySelector(".popular .btn-plan")
+          ?.addEventListener("click", (e) => e.preventDefault(), { once: true });
+      });
+      await page.waitForTimeout(350);
+      const popBtn = page.locator(".popular .btn-plan");
+      const bgBefore = await popBtn.evaluate((el) => getComputedStyle(el).backgroundColor);
+      await popBtn.tap();
+      await page.waitForTimeout(450);
+      const bgAfter = await popBtn.evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(bgAfter).toBe(bgBefore);
+    }
+  });
 });
