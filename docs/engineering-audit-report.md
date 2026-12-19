@@ -95,6 +95,16 @@ Verified across all 11 target viewports (`320x568`, `360x740`, `375x667`, `390x8
 - **Unintended horizontal element bleed:** **`0` elements across all 11/11 viewports**.
 - **Text / mockup clipping:** **`0` clips across all 11/11 viewports** (eliminated the `5–9 px` `.art-mini` vertical clip at `320x568` during mobile Hero scrub via tighter `@media (max-width: 359px)` spacing).
 
+### Hover, Pointer & Touch Interaction Verification (12/12 Fixes Verified Live)
+
+Live Chromium hover and post-Pass-5 interaction verification resolved 2 critical desktop bugs, 2 high mobile regressions, and 8 medium/low hover & touch-target gaps (`src/scheduleScene.ts`, `src/scrollNav.ts`, `src/components/Header.tsx`, `src/scenes/Hero.tsx`, `src/scenes/heroMotion.ts`, `src/scenes/Pricing.tsx`, `src/scenes/Contact.tsx`, `src/styles.css`):
+
+- **Hero CTA hit-testing (`768px`–`1920px`):** Added `.copy { z-index: 4; }`, `.browser { pointer-events: none; }`, and `.browser .tile { pointer-events: auto; }` so empty `.browser-grid` space never intercepts hovers/clicks over `Konsultasi Gratis` or `Lihat Portofolio` (5/5 horizontal hit-test samples clear on both CTAs across all 6 desktop/tablet widths).
+- **Hero floating `.tile` hover & drag clipping:** Changed `.tile { overflow: visible; }` with `overflow: hidden` on `.art`, settled repulsion smoothly (`dx: 0, dy: 0`) while hovering or dragging a tile (`hoveredIndex` / `draggingIndex`), and added hover elevation on `.tile-drag:hover .art` (`140px` drags 100% unclipped).
+- **Mobile deferred-GSAP attach & anchor accuracy:** Removed double-subtracted padding in mobile `measureBoxes()` (slashing first-tap tile jump from `12.5 px` to `<= 0.54 px`), and unified anchor navigation in `src/scrollNav.ts` (`whenGsapReady()`) so tapping `Lihat Portofolio` or Header links before scrolling on mobile lands directly at post-pin `#portofolio` (`0 px` offset vs `1,279 px` short previously).
+- **Hover clarity, smooth pendulums & touch safety:** Guarded all CSS `:hover` rules inside `@media (hover: hover) and (pointer: fine)` (eliminating sticky mobile touch hovers) with `:active` press feedback; added perceptible WCAG AA/AAA hover states for Header nav/logo/`.mulai` (`0ms` bg transition), Services inactive tabs & Redesign `.handle` (`1.14x` scale + halo), `.btn-primary` (`#035c9c`, `6.91:1`), `.btn-ghost` (`11.17:1`), `.popular .btn-plan` (`#e3eff8`/`#17324a`, `11.17:1`), and `.pcard` elevation; replaced abrupt `fromTo` snaps on Pricing `.hanger` and Contact `.contact-logo`/`.cta-wa` with smooth pendulum timelines; matched `font-kerning: none; text-rendering: optimizeSpeed` on `.desk-lines` (reducing first-hover `h1` split width delta from `+2.91 px` to `0.25 px`); and increased mobile `.contact-list a` touch target height from `21 px` to `44 px`.
+- **Post-fix Lighthouse 13.9.1 sanity check:** Desktop `/` **99 / 100 / 100 / 100** (`LCP 186 ms`, `TBT 46 ms`, `CLS 0`); Mobile `/` **98 / 100 / 100 / 100** (`LCP 1391 ms`, `TBT 136 ms`, `CLS 0`, `ForcedReflow 0 ms`, `ImgDelivery 100`, `0 B` GSAP on boot).
+
 ---
 
 ## 4. WCAG 2.2 AA Accessibility & Live CSP Verification
@@ -102,7 +112,8 @@ Verified across all 11 target viewports (`320x568`, `360x740`, `375x667`, `390x8
 - **Automated axe-core (`@axe-core/playwright`, WCAG 2.0/2.1/2.2 A & AA):** **0 violations** across desktop (menu closed & open), mobile (menu closed & open), `prefers-reduced-motion: reduce` (desktop & mobile), and `/404.html`.
 - **Contrast verification:**
   - `.device-width`: `#0468ad` on `#f1f5f7` (`5.33:1`)
-  - `.popular .btn-plan` & `:hover`: `#0468ad` on `#ffffff` (`5.85:1`) / `#f1f5f7` (`5.33:1`)
+  - `.popular .btn-plan` & `:hover`: `#0468ad` on `#ffffff` (`5.85:1`) / `#17324a` on `#e3eff8` (`11.17:1`)
+  - `.btn-primary:hover`: `#ffffff` on `#035c9c` (`6.91:1`)
   - `.msg-reply .bubble time`: `#ffffff` on `#0576c4` (`4.78:1`)
   - Scrolled Hero `<h1>`: `#6c7e8f` on `#f1f5f7` (`3.81:1` large text)
   - `--ghost-border`: `#778ea1` (`3.10:1` on `#f1f5f7` / `3.40:1` on `#ffffff`, WCAG 1.4.11 non-text UI contrast)
@@ -114,7 +125,7 @@ Verified across all 11 target viewports (`320x568`, `360x740`, `375x667`, `390x8
 
 - **Independent code review verdict:** **`APPROVE`** (following resolution of all review findings: ScrollTrigger resize ordering + `refreshPriority`, full-page Intro `inert`, lazy `Draggable` `.catch()`, `wrangler.jsonc` `compatibility_date: "2026-12-16"`, `--ghost-border` contrast, `.crop` CSS cleanup, deterministic Header hover/click pointer state, and automated regression tests).
 - **Automated suite (`tests/`):** 5 specs (`navigation.spec.ts`, `business-invariants.spec.ts`, `responsive.spec.ts`, `runtime-resilience.spec.ts`, `a11y.spec.ts`):
-  - **43/43 Playwright + axe-core + live CSP tests passing** across Chromium `desktop` (`1280x800`) and `mobile` (`390x844`), plus **40/40** (`--repeat-each=5`) zero-flake stress pass on `tests/navigation.spec.ts`.
+  - **45/45 Playwright + axe-core + live CSP tests passing** across Chromium `desktop` (`1280x800`) and `mobile` (`390x844`) — including desktop Hero CTA 5-point hit-testing, unclipped `.tile` drags, `h1` split stability, Contact `.contact-logo` swing, mobile deferred-GSAP attach stability & `#portofolio` jump, zero sticky touch hover, and `44 px` mobile contact link targets — plus **40/40** (`--repeat-each=5`) zero-flake stress pass on `tests/navigation.spec.ts`.
   - `npm ci`, `npm run typecheck`, `npm run build`, `npm run deploy:check` (`wrangler deploy --dry-run`), `npm audit` (0 vulnerabilities across 153 audited packages), and `git diff --check` all pass.
 - **Cross-browser follow-up:** Local and CI suites execute on Chromium (`desktop` + `mobile`). Safari/WebKit and Firefox testing (specifically verifying `display: contents` on `role="tablist"` in VoiceOver/Safari) is recommended as a non-blocking cross-browser follow-up.
 
