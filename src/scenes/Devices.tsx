@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { gsap, ScrollTrigger } from "../gsap-setup";
-import { scheduleBelowFold } from "../scheduleScene";
+import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 const DESKTOP = [
@@ -48,7 +47,7 @@ export function Devices() {
     const dots = [...section.querySelectorAll<HTMLElement>(".device-steps i")];
     if (!frame || !col || !base || !stand || !label) return;
 
-    return scheduleBelowFold(0, () => {
+    return scheduleGsapScene(1, ({ gsap, ScrollTrigger }) => {
       const mm = gsap.matchMedia();
 
     mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
@@ -120,7 +119,7 @@ export function Devices() {
 
     mm.add("(max-width: 767px) and (prefers-reduced-motion: no-preference)", () => {
       let current = 0;
-      let showcase: gsap.core.Timeline | null = null;
+      let showcase: ReturnType<typeof gsap.timeline> | null = null;
       let inView = false;
       let played = false;
       let lastWidth = window.innerWidth;

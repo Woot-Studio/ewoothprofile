@@ -1,5 +1,7 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+
+const base = process.env.VITE_BASE || "/";
 
 const allowedHosts = process.env.VITE_ALLOWED_HOSTS
   ?.split(",")
@@ -8,9 +10,55 @@ const allowedHosts = process.env.VITE_ALLOWED_HOSTS
 
 const hostConfig = allowedHosts?.length ? { allowedHosts } : {};
 
+function inlineStylesPlugin(publicBase: string): Plugin {
+  const normalizedBase = publicBase.endsWith("/") ? publicBase : `${publicBase}/`;
+
+  return {
+    name: "ewooth-inline-styles",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const htmlEntry = bundle["index.html"];
+      if (!htmlEntry || htmlEntry.type !== "asset" || typeof htmlEntry.source !== "string") {
+        return;
+      }
+
+      const inlinedAssets = new Set<string>();
+      const linkRe = /<link\b[^>]*\brel=["']stylesheet["'][^>]*>/gi;
+
+      htmlEntry.source = htmlEntry.source.replace(linkRe, (tag) => {
+        const hrefMatch = tag.match(/\bhref=["']([^"']+\.css)(?:\?[^"']*)?["']/i);
+        if (!hrefMatch) return tag;
+
+        const rawHref = hrefMatch[1];
+        const assetKey = rawHref.startsWith(normalizedBase)
+          ? rawHref.slice(normalizedBase.length)
+          : rawHref.replace(/^\.?\/+/, "");
+
+        const cssEntry = bundle[assetKey];
+        if (!cssEntry || cssEntry.type !== "asset") return tag;
+
+        const cssText =
+          typeof cssEntry.source === "string"
+            ? cssEntry.source
+            : new TextDecoder().decode(cssEntry.source);
+
+        inlinedAssets.add(assetKey);
+        const safeCss = cssText.replace(/<\/style/gi, "<\\/style");
+        return `<style>${safeCss}</style>`;
+      });
+
+      for (const key of inlinedAssets) {
+        delete bundle[key];
+        delete bundle[`${key}.map`];
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  base: process.env.VITE_BASE || "/",
-  plugins: [react()],
+  base,
+  plugins: [react(), inlineStylesPlugin(base)],
   server: {
     host: "127.0.0.1",
     port: 4317,

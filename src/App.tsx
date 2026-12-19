@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { requestRefresh } from "./scheduleScene";
+import { notifyIntroDone, requestRefresh } from "./scheduleScene";
 import { prefersReducedMotion, shot, skipIntro } from "./shots";
 import { Header } from "./components/Header";
 import { Intro } from "./components/Intro";
@@ -15,6 +15,12 @@ import { Contact, Footer } from "./scenes/Contact";
 export function App() {
   const [introDone, setIntroDone] = useState(() => skipIntro || prefersReducedMotion());
   const handleIntroDone = useCallback(() => setIntroDone(true), []);
+
+  useEffect(() => {
+    if (introDone) {
+      notifyIntroDone();
+    }
+  }, [introDone]);
 
   useEffect(() => {
     let disposed = false;

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { gsap, ScrollTrigger } from "../gsap-setup";
-import { scheduleBelowFold } from "../scheduleScene";
+import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot, planWhatsApp } from "../shots";
 
 const PLANS = [
@@ -34,14 +33,15 @@ export function Pricing() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    return scheduleBelowFold(2, () => {
+    return scheduleGsapScene(5, ({ gsap, ScrollTrigger }) => {
       const cards = [...section.querySelectorAll<HTMLElement>(".hanger")];
       const mm = gsap.matchMedia();
       mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-        const delayed: gsap.core.Tween[] = [];
-        const activeTweens = new Set<gsap.core.Tween>();
+        type GsapTween = ReturnType<typeof gsap.to>;
+        const delayed: GsapTween[] = [];
+        const activeTweens = new Set<GsapTween>();
 
-        const track = (tween: gsap.core.Tween) => {
+        const track = (tween: GsapTween) => {
           activeTweens.add(tween);
           tween.eventCallback("onComplete", () => activeTweens.delete(tween));
           return tween;

@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { gsap } from "../gsap-setup";
-import { scheduleBelowFold } from "../scheduleScene";
+import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 const STOPS = [
@@ -24,7 +23,7 @@ export function Progress() {
     const section = root.current;
     if (!section) return;
 
-    return scheduleBelowFold(0, () => {
+    return scheduleGsapScene(2, ({ gsap }) => {
       const mm = gsap.matchMedia();
 
     mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
@@ -197,7 +196,11 @@ export function Progress() {
                   namabisnis.com
                 </div>
                 <picture style={{ display: "contents" }}>
-                  <source srcSet="/work/ewooth.webp" type="image/webp" />
+                  <source
+                    srcSet="/work/ewooth-800.webp 800w, /work/ewooth.webp 1440w"
+                    sizes="(max-width: 767px) 92vw, 640px"
+                    type="image/webp"
+                  />
                   <img
                     src="/work/ewooth.jpg"
                     alt="Pratinjau website namabisnis.com"

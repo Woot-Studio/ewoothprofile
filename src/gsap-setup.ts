@@ -1,7 +1,2 @@
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-
-gsap.registerPlugin(ScrollTrigger);
-ScrollTrigger.config({ ignoreMobileResize: true });
-
-export { gsap, ScrollTrigger };
+export type { GsapBundle } from "./gsap-loader";
+export { getLoadedScrollTrigger, loadGsap } from "./gsap-loader";

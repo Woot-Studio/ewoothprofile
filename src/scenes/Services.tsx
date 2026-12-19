@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { gsap, type ScrollTrigger } from "../gsap-setup";
-import { scheduleBelowFold } from "../scheduleScene";
+import type { ScrollTrigger } from "gsap/ScrollTrigger";
+import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 const ITEMS = [
@@ -56,7 +56,7 @@ export function Services() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    return scheduleBelowFold(1, () => {
+    return scheduleGsapScene(4, ({ gsap }) => {
       const mm = gsap.matchMedia();
 
       mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {

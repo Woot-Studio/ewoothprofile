@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import { Logo } from "./Logo";
-import { gsap, ScrollTrigger } from "../gsap-setup";
+import { getLoadedScrollTrigger } from "../gsap-loader";
+import { triggerGsapNow } from "../scheduleScene";
 
 const LEFT = [
   { href: "#beranda", label: "Beranda" },
@@ -88,15 +89,21 @@ export function Header({ waiting = false }: Props) {
 
   useEffect(() => {
     if (!open || reduceMQ.current?.matches) return;
-    const tag = head.current?.querySelector(".logo-tag");
-    if (!tag) return;
-    const tween = gsap.fromTo(
-      tag,
-      { rotation: 12, svgOrigin: "166 275" },
-      { rotation: 0, duration: 0.38, ease: "back.out(1.6)", svgOrigin: "166 275" },
+    const tag = head.current?.querySelector<SVGGElement>(".logo-tag");
+    if (!tag || typeof tag.animate !== "function") return;
+    tag.style.transformBox = "view-box";
+    tag.style.transformOrigin = "166px 275px";
+    const anim = tag.animate(
+      [
+        { transform: "rotate(12deg)" },
+        { transform: "rotate(-6deg)", offset: 0.45 },
+        { transform: "rotate(3deg)", offset: 0.72 },
+        { transform: "rotate(0deg)" },
+      ],
+      { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
     return () => {
-      tween.kill();
+      anim.cancel();
     };
   }, [open]);
 
@@ -210,6 +217,7 @@ export function Header({ waiting = false }: Props) {
     const el = document.querySelector<HTMLElement>(href);
     if (!el) return;
     e.preventDefault();
+    triggerGsapNow();
     cancelClose();
     unlockScroll.current?.();
     suppressHoverUntilLeave.current = true;
@@ -220,7 +228,8 @@ export function Header({ waiting = false }: Props) {
     if (href === "#beranda") {
       y = 0;
     } else {
-      const pinned = ScrollTrigger.getAll().find(
+      const ST = getLoadedScrollTrigger();
+      const pinned = ST?.getAll().find(
         (st) => Boolean(st.pin) && (st.trigger === el || st.pin === el),
       );
       if (pinned) {

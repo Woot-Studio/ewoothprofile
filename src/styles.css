@@ -269,6 +269,15 @@ main[tabindex="-1"]:focus {
   transform: translate(-50%, -50%);
   z-index: 2;
 }
+@keyframes intro-tag-swing {
+  from { transform: rotate(-10deg); }
+  to { transform: rotate(14deg); }
+}
+.intro .logo-tag {
+  transform-box: view-box;
+  transform-origin: 166px 275px;
+  animation: intro-tag-swing 0.9s ease-in-out infinite alternate;
+}
 .intro-meter {
   position: absolute;
   left: 50%;
@@ -1100,13 +1109,13 @@ main[tabindex="-1"]:focus {
     padding: 12px 12px 18px;
   }
   .tile { position: relative; height: auto; z-index: 2; min-height: 0; }
-  .tile-nav { grid-area: nav; height: 46px; width: 72%; justify-self: start; transform: rotate(-6deg); }
-  .tile-wa { grid-area: wa; height: 44px; width: auto; align-self: end; justify-self: start; transform: rotate(-3deg); z-index: 3; }
-  .tile-hero { grid-area: hero; height: 108px; transform: rotate(5deg); }
+  .tile-nav { grid-area: nav; height: 46px; width: 72%; justify-self: start; transform: rotate(-7deg); }
+  .tile-wa { grid-area: wa; height: 44px; width: auto; align-self: end; justify-self: start; transform: rotate(-4deg); z-index: 3; }
+  .tile-hero { grid-area: hero; height: 108px; transform: rotate(6deg); }
   .tile-price { grid-area: price; height: 96px; transform: rotate(-3deg); }
-  .tile-lines { grid-area: lines; height: 104px; transform: rotate(4deg); }
-  .tile-form { grid-area: form; height: 84px; transform: rotate(-3deg); }
-  .tile-mini { grid-area: mini; height: 106px; transform: rotate(3deg); }
+  .tile-lines { grid-area: lines; height: 104px; transform: rotate(5deg); }
+  .tile-form { grid-area: form; height: 84px; transform: rotate(-4deg); }
+  .tile-mini { grid-area: mini; height: 106px; transform: rotate(4deg); }
   .art-price { padding: 10px 12px; gap: 4px; }
   .art-price strong { font-size: 22px; }
   .art-price small, .art-form small { font-size: 11px; }
@@ -1200,6 +1209,13 @@ main[tabindex="-1"]:focus {
 }
 
 @media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .browser { --skin: 0; }
+  .hero:not(.hero-ready) .browser-chrome,
+  .hero:not(.hero-ready) .browser .tile {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .hero.hero-ready .browser .tile { transition: opacity 220ms ease; }
   .tile-drag { cursor: grab; }
   .tile-drag:active { cursor: grabbing; }
   .hero.hero-scrubbed .tile-drag { cursor: auto; }
@@ -1239,7 +1255,8 @@ main[tabindex="-1"]:focus {
 
 @media (prefers-reduced-motion: reduce) {
   .caret,
-  .typing-dots i {
+  .typing-dots i,
+  .intro .logo-tag {
     animation: none;
   }
   .skip,
@@ -1276,8 +1293,14 @@ main[tabindex="-1"]:focus {
     margin-top: 16px;
   }
   .browser {
+    --skin: 1;
     margin-top: 28px;
     min-height: 380px;
+  }
+  .browser-chrome,
+  .browser .tile {
+    opacity: 1;
+    pointer-events: auto;
   }
   .msg-typing {
     display: none;
@@ -1354,6 +1377,9 @@ main[tabindex="-1"]:focus {
 }
 
 @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .browser {
+    --skin: 0;
+  }
   .panels {
     grid-template-columns: 1fr;
     padding: 12px 16px 28px;

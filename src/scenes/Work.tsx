@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { gsap } from "../gsap-setup";
-import { scheduleBelowFold } from "../scheduleScene";
+import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 type Project = {
@@ -11,6 +10,7 @@ type Project = {
   href: string;
   img: string;
   webp: string;
+  webp800: string;
   w: number;
   h: number;
   cta: string;
@@ -24,6 +24,7 @@ const PROJECTS: readonly Project[] = [
     href: "https://ewoot.my.id/",
     img: "/work/ewooth.jpg",
     webp: "/work/ewooth.webp",
+    webp800: "/work/ewooth-800.webp",
     w: 1440,
     h: 1800,
     cta: "Buka Ewooth Studio",
@@ -35,6 +36,7 @@ const PROJECTS: readonly Project[] = [
     href: "https://pull-landing-page.vercel.app/",
     img: "/work/pull.jpg",
     webp: "/work/pull.webp",
+    webp800: "/work/pull-800.webp",
     w: 1440,
     h: 1600,
     cta: "Buka PULL",
@@ -47,6 +49,7 @@ const PROJECTS: readonly Project[] = [
     href: "https://cocopra-id.vercel.app/",
     img: "/work/cocopra.jpg",
     webp: "/work/cocopra.webp",
+    webp800: "/work/cocopra-800.webp",
     w: 1440,
     h: 1700,
     cta: "Buka Cocopra",
@@ -60,7 +63,7 @@ export function Work() {
     const section = root.current;
     if (!section) return;
 
-    return scheduleBelowFold(2, () => {
+    return scheduleGsapScene(6, ({ gsap }) => {
       const mm = gsap.matchMedia();
 
     const mountDesktopTimeline = (cropShift: number) => {
@@ -167,7 +170,11 @@ export function Work() {
             <div className="laptop">
               <div className="laptop-screen">
                 <picture style={{ display: "contents" }}>
-                  <source srcSet={p.webp} type="image/webp" />
+                  <source
+                    srcSet={`${p.webp800} 800w, ${p.webp} 1440w`}
+                    sizes="(max-width: 767px) 92vw, 640px"
+                    type="image/webp"
+                  />
                   <img
                     className="shot"
                     src={p.img}
@@ -184,7 +191,7 @@ export function Work() {
               </div>
               <div className="crop c1" style={{ overflow: "hidden" }} aria-hidden="true">
                 <picture style={{ display: "contents" }}>
-                  <source srcSet={p.webp} type="image/webp" />
+                  <source srcSet={p.webp800} type="image/webp" />
                   <img
                     src={p.img}
                     alt=""
@@ -198,7 +205,7 @@ export function Work() {
               </div>
               <div className="crop c2" style={{ overflow: "hidden" }} aria-hidden="true">
                 <picture style={{ display: "contents" }}>
-                  <source srcSet={p.webp} type="image/webp" />
+                  <source srcSet={p.webp800} type="image/webp" />
                   <img
                     src={p.img}
                     alt=""

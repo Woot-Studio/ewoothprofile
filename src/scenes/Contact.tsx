@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { gsap } from "../gsap-setup";
 import { Logo } from "../components/Logo";
-import { scheduleBelowFold } from "../scheduleScene";
+import { scheduleGsapScene } from "../scheduleScene";
 import { MAIL, registerShot, WA } from "../shots";
 
 export function Contact() {
@@ -10,15 +9,16 @@ export function Contact() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    return scheduleBelowFold(2, () => {
+    return scheduleGsapScene(7, ({ gsap }) => {
       const mm = gsap.matchMedia();
 
       mm.add("(prefers-reduced-motion: no-preference)", () => {
         const logo = section.querySelector<HTMLElement>(".contact-logo");
         const bits = section.querySelectorAll<HTMLElement>(".rise");
         const wa = section.querySelector<HTMLElement>(".cta-wa");
-        let elasticTween: gsap.core.Tween | null = null;
-        let swingTween: gsap.core.Tween | null = null;
+        type GsapTween = ReturnType<typeof gsap.fromTo>;
+        let elasticTween: GsapTween | null = null;
+        let swingTween: GsapTween | null = null;
 
         const tl = gsap.timeline({
           paused: true,

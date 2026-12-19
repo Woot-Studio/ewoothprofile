@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { gsap } from "../gsap-setup";
+import { useEffect, useRef, useState } from "react";
 import { Logo } from "./Logo";
+import { getViewportWidth } from "../scheduleScene";
 import { prefersReducedMotion, skipIntro } from "../shots";
 
 type Props = {
@@ -29,13 +29,17 @@ function markIntroSeen(): void {
   }
 }
 
+function easeInOutQuad(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
+}
+
 export function Intro({ onDone }: Props) {
   const root = useRef<HTMLDivElement>(null);
-  const [logoSize] = useState(() => (typeof window !== "undefined" && window.innerWidth < 768 ? 150 : 220));
+  const [logoSize] = useState(() => (getViewportWidth() < 768 ? 150 : 220));
   const [revisited] = useState(readIntroSeen);
   const [logoLight, setLogoLight] = useState(true);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const el = root.current;
     if (!el) return;
 
@@ -55,130 +59,155 @@ export function Intro({ onDone }: Props) {
       return;
     }
 
-    let cachedPlace: Placement | null = null;
-    const onResize = () => {
-      cachedPlace = null;
-    };
-    window.addEventListener("resize", onResize, { passive: true });
+    let cancelled = false;
+    let rafId = 0;
+    const timers: number[] = [];
+    const animations: Animation[] = [];
 
-    const getPlace = (): Placement => {
-      if (cachedPlace) return cachedPlace;
+    const scheduleTimer = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        if (!cancelled) fn();
+      }, ms);
+      timers.push(id);
+      return id;
+    };
+
+    const runAnim = (
+      target: Element | null,
+      keyframes: Keyframe[],
+      options: KeyframeAnimationOptions,
+    ): Animation | null => {
+      if (!target || typeof target.animate !== "function") return null;
+      const anim = target.animate(keyframes, options);
+      animations.push(anim);
+      return anim;
+    };
+
+    const measurePlacement = (): Placement => {
       const btn = document.querySelector<HTMLElement>(".logo-btn");
       const lr = logo.getBoundingClientRect();
       const br = btn?.getBoundingClientRect();
       if (!br || lr.width <= 0) {
-        cachedPlace = { x: 0, y: -window.innerHeight * 0.36, scale: 40 / logoSize };
-        return cachedPlace;
+        return { x: 0, y: -window.innerHeight * 0.36, scale: 40 / logoSize };
       }
-      cachedPlace = {
+      return {
         x: br.left + br.width / 2 - (lr.left + lr.width / 2),
         y: br.top + br.height / 2 - (lr.top + lr.height / 2),
         scale: br.width / lr.width,
       };
-      return cachedPlace;
     };
 
-    const ctx = gsap.context(() => {
-      // Disable software clip-path mask and fade via GPU-composited opacity instead.
-      gsap.set(shade, { clipPath: "none", force3D: true });
+    const finish = () => {
+      if (cancelled) return;
+      markIntroSeen();
+      onDone();
+    };
 
-      const tl = gsap.timeline({
-        onComplete: () => {
-          markIntroSeen();
-          onDone();
-        },
-      });
+    const startMorph = () => {
+      if (cancelled) return;
+      const morphDur = revisited ? 320 : 360;
+      const place = measurePlacement();
 
-      if (tag) gsap.set(tag, { svgOrigin: "166 275" });
-      const swing =
-        tag && !revisited
-          ? gsap.to(tag, {
-              rotation: 14,
-              yoyo: true,
-              repeat: -1,
-              duration: 0.45,
-              ease: "sine.inOut",
-              svgOrigin: "166 275",
-            })
-          : null;
-
-      const countDur = revisited ? 0.3 : 0.65;
-      const hold = revisited ? 0.04 : 0.06;
-      const morphDur = revisited ? 0.4 : 0.5;
-      const morphAt = revisited ? 0.05 : countDur;
-
-      const counter = { n: 0 };
-      let lastInt = -1;
-      if (!revisited) {
-        tl.to(
-          counter,
-          {
-            n: 100,
-            duration: countDur,
-            ease: "power1.inOut",
-            onUpdate: () => {
-              const v = Math.round(counter.n);
-              if (v !== lastInt) {
-                lastInt = v;
-                count.textContent = String(v).padStart(3, "0");
-              }
-              bar.style.transform = `scaleX(${(counter.n / 100).toFixed(4)})`;
-            },
-          },
-          0,
+      if (tag) {
+        tag.style.animation = "none";
+        runAnim(
+          tag,
+          [{ transform: "rotate(10deg)" }, { transform: "rotate(0deg)" }],
+          { duration: 200, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "forwards" },
         );
       }
 
-      tl.add(() => {
-        swing?.kill();
-      }, morphAt);
-      if (tag) {
-        tl.to(tag, { rotation: 0, duration: 0.25, ease: "back.out(2)", svgOrigin: "166 275" }, morphAt);
-      }
       if (meter && !revisited) {
-        tl.to(meter, { autoAlpha: 0, duration: 0.12 }, morphAt);
+        runAnim(meter, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: "forwards" });
       }
 
-      const morphStart = morphAt + hold;
-      tl.to(
+      const logoAnim = runAnim(
         logo,
+        [
+          { transform: "translate(-50%, -50%) translate3d(0px, 0px, 0) scale(1)" },
+          {
+            transform: `translate(-50%, -50%) translate3d(${place.x.toFixed(1)}px, ${place.y.toFixed(1)}px, 0) scale(${place.scale.toFixed(4)})`,
+          },
+        ],
         {
-          x: () => getPlace().x,
-          y: () => getPlace().y,
-          scale: () => getPlace().scale,
           duration: morphDur,
-          ease: "expo.inOut",
-          force3D: true,
+          easing: "cubic-bezier(0.87, 0, 0.13, 1)",
+          fill: "forwards",
         },
-        morphStart,
       );
-      tl.to(
-        shade,
-        {
-          opacity: 0,
-          duration: morphDur,
-          ease: "power2.inOut",
-          force3D: true,
-        },
-        morphStart,
-      );
-      tl.call(() => setLogoLight(false), undefined, morphStart + morphDur * 0.82);
 
+      runAnim(shade, [{ opacity: 1 }, { opacity: 0 }], {
+        duration: morphDur,
+        easing: "cubic-bezier(0.45, 0, 0.55, 1)",
+        fill: "forwards",
+      });
+
+      scheduleTimer(() => setLogoLight(false), Math.round(morphDur * 0.82));
+
+      // Crisp GPU headline reveal strictly for the active breakpoint's h1 lines.
       const isDesktop = window.matchMedia("(min-width: 768px)").matches;
       const lineSelector = isDesktop ? "#beranda h1 .desk-lines .ln" : "#beranda h1 .mob-lines .ln";
       const lines = document.querySelectorAll<HTMLElement>(lineSelector);
-      if (lines.length > 0) {
-        tl.from(
-          lines,
-          { y: 28, autoAlpha: 0, stagger: 0.06, duration: 0.42, ease: "power3.out", force3D: true },
-          morphStart + 0.1,
+      lines.forEach((line, i) => {
+        runAnim(
+          line,
+          [
+            { opacity: 0, transform: "translate3d(0, 24px, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          ],
+          {
+            duration: 340,
+            delay: 60 + i * 50,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "backwards",
+          },
         );
+      });
+
+      if (logoAnim) {
+        void logoAnim.finished.then(finish, () => {});
+      } else {
+        scheduleTimer(finish, morphDur);
       }
-    }, el);
+    };
+
+    if (revisited) {
+      if (tag) tag.style.animation = "none";
+      scheduleTimer(startMorph, 40);
+    } else {
+      const countDur = 450;
+      const startTime = performance.now();
+      let lastInt = -1;
+
+      const step = (now: number) => {
+        if (cancelled) return;
+        const raw = Math.min(1, (now - startTime) / countDur);
+        const eased = easeInOutQuad(raw);
+        const v = Math.round(eased * 100);
+        if (v !== lastInt) {
+          lastInt = v;
+          count.textContent = String(v).padStart(3, "0");
+        }
+        bar.style.transform = `scaleX(${eased.toFixed(4)})`;
+
+        if (raw < 1) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          rafId = 0;
+          scheduleTimer(startMorph, 40);
+        }
+      };
+
+      rafId = window.requestAnimationFrame(step);
+    }
 
     return () => {
-      window.removeEventListener("resize", onResize);
-      ctx.revert();
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      timers.forEach((id) => window.clearTimeout(id));
+      animations.forEach((anim) => anim.cancel());
+      if (tag) tag.style.animation = "";
+      bar.style.transform = "";
     };
   }, [logoSize, onDone, revisited]);
 

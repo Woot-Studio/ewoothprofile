@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { gsap } from "../gsap-setup";
-import { scheduleBelowFold } from "../scheduleScene";
+import { scheduleGsapScene } from "../scheduleScene";
 import { registerShot } from "../shots";
 
 export function Support() {
@@ -9,7 +8,7 @@ export function Support() {
   useLayoutEffect(() => {
     const section = root.current;
     if (!section) return;
-    return scheduleBelowFold(1, () => {
+    return scheduleGsapScene(3, ({ gsap }) => {
       const mm = gsap.matchMedia();
       mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
         const client = section.querySelector(".msg-client");
@@ -127,7 +126,7 @@ export function Support() {
                 <time>10.40</time>
               </div>
               <span className="ava logo-ava" aria-hidden="true">
-                <img src="/favicon.png" alt="" width={20} height={20} loading="lazy" decoding="async" />
+                <img src="/favicon-32.png" alt="" width={20} height={23} loading="lazy" decoding="async" />
               </span>
             </div>
           </div>
