@@ -455,7 +455,6 @@ export function Hero() {
 
         // Defer Draggable chunk load until first pointer interaction inside #beranda.
         const detachDragTriggers = () => {
-          section.removeEventListener("pointerenter", ensureDraggable);
           section.removeEventListener("pointermove", ensureDraggable);
           section.removeEventListener("pointerdown", ensureDraggable);
         };
@@ -498,7 +497,6 @@ export function Hero() {
             });
         };
 
-        section.addEventListener("pointerenter", ensureDraggable, { passive: true });
         section.addEventListener("pointermove", ensureDraggable, { passive: true });
         section.addEventListener("pointerdown", ensureDraggable, { passive: true });
 
