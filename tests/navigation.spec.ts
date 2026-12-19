@@ -64,9 +64,9 @@ test.describe("Navigation & Header Interactions", () => {
       });
     }
 
-    // Tab order inside open menu follows DOM order: Beranda -> Layanan -> Portofolio -> Harga -> Kontak -> Mulai
+    // Tab order inside open menu matches actual page structure: Beranda -> Layanan -> Harga -> Portofolio -> Kontak -> Mulai
     await logoBtn.focus();
-    const expectedOrder = ["Beranda", "Layanan", "Portofolio", "Harga", "Kontak", "Mulai"];
+    const expectedOrder = ["Beranda", "Layanan", "Harga", "Portofolio", "Kontak", "Mulai"];
     for (const label of expectedOrder) {
       await page.keyboard.press("Tab");
       const focusedText = await page.evaluate(() => document.activeElement?.textContent?.trim());
@@ -239,5 +239,149 @@ test.describe("Navigation & Header Interactions", () => {
       Math.round(document.getElementById("harga")!.getBoundingClientRect().top),
     );
     expect(Math.abs(hargaTop)).toBeLessThanOrEqual(40);
+  });
+
+  test("navbar order matches page structure, logo stays centered, mobile solid bar stays 84px, and scroll-sync is monotonic", async ({
+    page,
+    isMobile,
+  }) => {
+    await page.goto("/?nointro=1", { waitUntil: "networkidle" });
+    if (!isMobile) {
+      await page.waitForFunction(
+        () => document.querySelector(".hero")?.classList.contains("hero-ready"),
+        { timeout: 10000 },
+      );
+    } else {
+      // Trigger deferred mobile GSAP so pin-spacers exist before checking vertical order & scroll sync
+      await page.touchscreen.tap(20, 20);
+      await page.waitForFunction(
+        () => document.querySelector<HTMLElement>(".hero .tile")?.style.position === "absolute",
+        { timeout: 10000 },
+      );
+    }
+    await page.waitForTimeout(200);
+
+    // 1. Logo center offset <= 1px when CLOSED
+    const closedOffset = await page.evaluate(() => {
+      const r = document.querySelector<HTMLElement>(".logo-btn")!.getBoundingClientRect();
+      return Math.abs(r.left + r.width / 2 - window.innerWidth / 2);
+    });
+    expect(closedOffset).toBeLessThanOrEqual(1);
+
+    // Open menu and check logo center offset <= 1px AND structural link order (DOM + visual)
+    if (isMobile) {
+      await page.locator(".logo-btn").tap();
+    } else {
+      await page.locator(".logo-btn").click();
+    }
+    await expect(page.locator("header.header")).toHaveClass(/\bopen\b/);
+    await page.waitForTimeout(450);
+
+    const openCheck = await page.evaluate((mobile) => {
+      const logoR = document.querySelector<HTMLElement>(".logo-btn")!.getBoundingClientRect();
+      const logoOffset = Math.abs(logoR.left + logoR.width / 2 - window.innerWidth / 2);
+
+      const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>("nav#site-nav a.nav-item:not(.mulai)")];
+      const domHrefs = sectionLinks.map((a) => a.getAttribute("href"));
+      const visualHrefs = [...sectionLinks]
+        .sort((a, b) => {
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          return mobile ? ra.top - rb.top : ra.left - rb.left;
+        })
+        .map((a) => a.getAttribute("href"));
+
+      const sectionTops = ["#beranda", "#layanan", "#harga", "#portofolio", "#kontak"].map((sel) => {
+        const el = document.querySelector<HTMLElement>(sel)!;
+        const container = el.closest<HTMLElement>(".pin-spacer") ?? el;
+        return Math.round(container.getBoundingClientRect().top + window.scrollY);
+      });
+
+      return { logoOffset, domHrefs, visualHrefs, sectionTops };
+    }, isMobile);
+
+    expect(openCheck.logoOffset).toBeLessThanOrEqual(1);
+    const expectedHrefs = ["#beranda", "#layanan", "#harga", "#portofolio", "#kontak"];
+    expect(openCheck.domHrefs).toEqual(expectedHrefs);
+    expect(openCheck.visualHrefs).toEqual(expectedHrefs);
+    for (let i = 1; i < openCheck.sectionTops.length; i += 1) {
+      expect(
+        openCheck.sectionTops[i],
+        `Section ${expectedHrefs[i]} must sit below ${expectedHrefs[i - 1]}`,
+      ).toBeGreaterThan(openCheck.sectionTops[i - 1]);
+    }
+
+    // Close menu before scroll-sync check
+    await page.keyboard.press("Escape");
+    await expect(page.locator("header.header")).not.toHaveClass(/\bopen\b/);
+
+    // 2. At y = 0 and mid-Hero (before hero bottom <= 84px), .header.solid must be false & active === #beranda
+    const heroMidY = await page.evaluate(() => {
+      const hero = document.getElementById("beranda")!;
+      const container = hero.closest<HTMLElement>(".pin-spacer") ?? hero;
+      return Math.max(0, Math.round(container.offsetHeight - window.innerHeight - 200));
+    });
+    if (heroMidY > 100) {
+      await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), heroMidY);
+      await page.waitForTimeout(120);
+      const midHeroState = await page.evaluate(() => ({
+        solid: document.querySelector("header.header")!.classList.contains("solid"),
+        active: document.querySelector("nav#site-nav a.nav-item.on")?.getAttribute("href"),
+      }));
+      expect(midHeroState.solid).toBe(false);
+      expect(midHeroState.active).toBe("#beranda");
+    }
+
+    // 3. Monotonic active progression across #beranda -> #layanan -> #harga -> #portofolio -> #kontak + .solid after Hero
+    for (const href of expectedHrefs) {
+      const targetY = await page.evaluate((sel) => {
+        if (sel === "#beranda") return 0;
+        const el = document.querySelector<HTMLElement>(sel)!;
+        const container = el.closest<HTMLElement>(".pin-spacer") ?? el;
+        return Math.round(container.getBoundingClientRect().top + window.scrollY + 20);
+      }, href);
+      await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), targetY);
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => ({
+              active: document.querySelector("nav#site-nav a.nav-item.on")?.getAttribute("href"),
+              ariaCurrent: document
+                .querySelector('nav#site-nav a[aria-current="location"]')
+                ?.getAttribute("href"),
+              solid: document.querySelector("header.header")!.classList.contains("solid"),
+            })),
+          { timeout: 3000 },
+        )
+        .toEqual({
+          active: href,
+          ariaCurrent: href,
+          solid: href !== "#beranda",
+        });
+
+      // On mobile at #harga (solid=true), opening dropdown must keep .header.solid::before capped at 84px
+      if (isMobile && href === "#harga") {
+        await page.locator(".logo-btn").tap();
+        await expect(page.locator("header.header")).toHaveClass(/\bopen\b/);
+        await page.waitForTimeout(450);
+        const solidBeforeH = await page.evaluate(() =>
+          parseFloat(getComputedStyle(document.querySelector("header.header")!, "::before").height),
+        );
+        expect(solidBeforeH).toBe(84);
+        await page.locator(".logo-btn").tap();
+        await expect(page.locator("header.header")).not.toHaveClass(/\bopen\b/);
+      }
+    }
+
+    // 4. Reset cleanly back to top
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          solid: document.querySelector("header.header")!.classList.contains("solid"),
+          active: document.querySelector("nav#site-nav a.nav-item.on")?.getAttribute("href"),
+        })),
+      )
+      .toEqual({ solid: false, active: "#beranda" });
   });
 });
