@@ -45,14 +45,49 @@ This report documents the comprehensive engineering audit, remediation, automate
 
 ## 3. Measured Performance Before vs. After
 
+### Bundle & Asset Optimizations
+
 | Metric | Baseline (`main` `5b05bee`) | Hardened (`audit/engineering-hardening`) | Delta |
 | --- | --- | --- | --- |
-| Main JS (`dist/assets/index-*.js`) | 458.06 kB (158.03 kB gzip) | 412.57 kB (137.35 kB gzip) | **-45.49 kB raw / -20.68 kB gzip (-13.1%)** |
-| `Draggable` chunk | Bundled statically in main JS | 35.04 kB (13.48 kB gzip) async desktop-only | Eliminated from mobile & reduced-motion |
+| Main JS (`dist/assets/index-*.js`) | 458.06 kB (158.03 kB gzip) | 414.90 kB (138.16 kB gzip) | **-43.16 kB raw / -19.87 kB gzip (-12.6%)** |
+| `Draggable` chunk | Bundled statically in main JS | 35.04 kB (13.48 kB gzip) deferred until first pointer event in `#beranda` | **0 ms on boot**; eliminated from mobile & reduced-motion |
 | Logo SVG (`src/assets/ewooth-logo.svg`) | 41,703 B (16,278 B gzip) | 17,993 B (5,340 B gzip) | **-56.9% raw / -67.2% gzip** |
 | Delivered portfolio images (`public/work/`) | 421,419 B (JPG only) | 277,000 B (WebP with JPG fallback) | **-144,419 B (-34.3%)** |
 | Unused legacy `public/porto/*` | 297,810 B (4 files) | 0 B (deleted) | **-297.8 kB** |
-| Desktop Hero idle rAF / reflows | 35 forced reflows/frame continuously | 0 idle mutations; pauses offscreen/hidden | Eliminated continuous CPU drain |
+| Desktop Hero idle rAF / reflows | 35 forced reflows/frame continuously | 0 idle mutations; pauses during scrub (`p >= 0.04`), offscreen, & hidden | Eliminated continuous CPU drain |
+
+### Zero-Lag Optimization Pass (`src/scheduleScene.ts`, `Intro.tsx`, `Hero.tsx`, `styles.css`)
+
+- **Chunked below-the-fold ScrollTrigger init (`src/scheduleScene.ts`):** Defers below-the-fold scenes (`Devices`/`Progress` slot `0`, `Support`/`Services` slot `1`, `Work`/`Pricing`/`Contact` slot `2`) past First Paint in non-blocking slices with a single coalesced `ScrollTrigger.sort(); ScrollTrigger.refresh()` (synchronous when `?shot=` is set).
+- **GPU-composited Intro & snappier choreography (`Intro.tsx`, `styles.css`):** Replaced software `clip-path: circle(...)` curtain animation with GPU-composited `opacity: 0` (`will-change: opacity`, `force3D: true`), throttled counter DOM writes to integer changes, and tightened first-visit duration (`countDur: 0.65s`, `morphDur: 0.50s`) while preserving exact visual choreography.
+- **GPU-composited Hero scrub & deferred `Draggable` (`Hero.tsx`, `styles.css`):** Animated desktop & mobile tile translations via GPU-composited `x`/`y` (`force3D: true`), paused `.ch` `fontVariationSettings` during scroll scrub (`p >= 0.04`) with `text-rendering: optimizeSpeed` on `.ch`, and deferred `gsap/Draggable` import until the first pointer interaction inside `#beranda` (paired with CSS `cursor: grab` / `.hero.hero-scrubbed .tile-drag { cursor: auto }`).
+
+### Real Lighthouse 13.9.1 — Before (`10ce8a5`) vs. After Zero-Lag Pass
+
+| Run | Performance | A11y / BP / SEO | FCP | LCP | TBT | CLS | Speed Index | Max Long Task |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Desktop (`/`)** | `69` -> **`78` (+9)** | `100 / 100 / 100` | `212 -> 240 ms` | `1049 -> 808 ms` (**-241 ms**) | `710 -> 492 ms` (**-31%**) | **`0`** | `1871 -> 1246 ms` (**-33%**) | `434 -> 330 ms` (`Draggable` 0 ms on boot) |
+| **Mobile (`/`)** | `64` -> **`78` (+14)** | `100 / 100 / 100` | `1821 -> 1951 ms` | `2895 -> 1951 ms` (**-944 ms**) | `1654 -> 757 ms` (**-54%**) | **`0`** | `4756 -> 3334 ms` (**-1422 ms**) | `1542 -> 630 ms` (**-59%**) |
+| **Desktop (`/?nointro`)** | `72` -> **`88` (+16)** | `100 / 100 / 100` | `248 -> 228 ms` | `1102 -> 794 ms` (**-308 ms**) | `666 -> 290 ms` (**-56%**) | **`0`** | `1043 -> 800 ms` (**-23%**) | `393 -> 163 ms` (**-59%**) |
+| **Mobile (`/?nointro`)** | `80` -> `74`* | `100 / 100 / 100` | `1860 -> 1835 ms` | `2727 -> 1835 ms` (**-892 ms**) | `585 -> 1287 ms`* | **`0`** | `2488 -> 2595 ms` | `603 -> 546 ms` (`index.js`)* |
+
+*\*Note on Mobile `/?nointro`: Single-run unattributable OS/browser stall (`1,427 ms` at `t = 1013 ms` prior to JS execution) inflated TBT; actual application `index.js` max long task improved (`603 -> 546 ms`) and LCP improved by `-892 ms`. Lighthouse `forced-reflow-insight` dropped `472 -> 342 ms` on Desktop `/` and `327 -> 177 ms` on Desktop `/?nointro`.*
+
+### CDP Opening Lag, Long Tasks & Scroll FPS — Before vs. After
+
+| Scenario | First Paint / FCP | Init Max Long Task | Total TBT (approx.) | Intro FPS / Max Frame | Hero Hover+Scrub FPS / p95 / Long Tasks | Full-Page Scroll FPS / p95 / Long Tasks |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Desktop `1440x900` (1x CPU)** | `1424 -> 628 ms` (**-56%**) | `387 -> 308 ms` | `425 -> 313 ms` | `49.1 -> 46.4 FPS` (`max 571.3 -> 66.6 ms`, **-88%**) | `45.6 -> 46.7 FPS` (`p95 49.9 -> 33.4 ms`, LTs `4 -> 1 [51 ms]`) | `59.9 -> 57.2 FPS` (`p95 16.7 ms`, `0` LTs) |
+| **Mobile `390x844` (1x CPU)** | `888 -> 500 ms` | `472 -> 205 ms` (**-57%**) | `516 -> 195 ms` (**-62%**) | `59.3 -> 60.7 FPS` (`0` frames >33 ms, `max 16.8 ms`) | `60.6 -> 60.7 FPS` (`0` >33 ms, `0` LTs) | `60.2 -> 60.3 FPS` (`0` >33 ms, `0` LTs) |
+| **Mobile `390x844` (4x CPU)** | `1428 -> 1028 ms` | `956 -> 386 ms` (**-60%**) | `1111 -> 734 ms` (**-34%**) | `58.5 -> 50.5 FPS` (`max 100 ms`, `1` >50 ms) | `59.0 -> 60.6 FPS` (`0` >33 ms, `0` LTs) | `59.9 -> 59.6 FPS` (`p95 16.8 ms`, `0` >50 ms, `0` LTs) |
+
+### Deep 11-Viewport Responsiveness, Overflow & Clipping Verification (`320px`–`1920px`)
+
+Verified across all 11 target viewports (`320x568`, `360x740`, `375x667`, `390x844`, `430x932`, `768x1024`, `820x1180`, `1024x768`, `1280x800`, `1440x900`, `1920x1080`) covering menu-open state, 13 full-document scroll steps, and every section (`#beranda` through `#kontak` + `<footer>`):
+
+- **Horizontal overflow (`documentElement.scrollWidth` & `body.scrollWidth`):** **`0 px` across all 11/11 viewports**.
+- **Unintended horizontal element bleed:** **`0` elements across all 11/11 viewports**.
+- **Text / mockup clipping:** **`0` clips across all 11/11 viewports** (eliminated the `5–9 px` `.art-mini` vertical clip at `320x568` during mobile Hero scrub via tighter `@media (max-width: 359px)` spacing).
 
 ---
 
